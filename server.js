@@ -134,7 +134,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") {
       if (p === "/" || p === "/play" || p === "/screen") return file(res, "index.html");
       if (p === "/host") {
-        const k = u.searchParams.get("key");
+        const raw = u.searchParams.get("key");
+        // a pasted base64 key (Render's generated HOST_KEY) arrives with its "+" turned into spaces
+        const k = raw != null && !keyOk(raw) ? raw.replace(/ /g, "+") : raw;
         if (k != null && keyOk(k)) {
           const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
           res.writeHead(302, { Location: "/host", "Set-Cookie": `hk=${encodeURIComponent(k)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${secure}` });
