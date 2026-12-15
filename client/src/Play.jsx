@@ -1,0 +1,102 @@
+import { useEffect, useState } from "react";
+import { Board, Brand, Clues, ConnBar, Reveal, Timer, post, useLive } from "./common.jsx";
+import "./play.css";
+
+let saved = null;
+try { saved = localStorage.getItem("kvali-token"); } catch {}
+
+export default function Play() {
+  const [token, setToken] = useState(saved);
+  const [d, down] = useLive("/events?as=team&token=" + encodeURIComponent(token || ""));
+  useEffect(() => { document.title = "კვალი — მოთამაშე"; }, []);
+  return <div className="p-play"><div className="wrap">{d?.me ? <Game d={d} token={token} /> : <Join token={token} onJoin={setToken} />}</div><ConnBar down={down} /></div>;
+}
+
+function Join({ token, onJoin }) {
+  const [name, setName] = useState(""), [err, setErr] = useState("");
+  async function submit(e) {
+    e.preventDefault(); setErr("");
+    const r = await post("/api/join", { name, token });
+    if (r.error) return setErr(r.error);
+    try { localStorage.setItem("kvali-token", r.token); } catch {}
+    onJoin(r.token);
+  }
+  return (
+    <section id="join">
+      <Brand><div><b>კვალი</b><small>ისტორიული დეტექტივი</small></div></Brand>
+      <div className="hero">
+        <span className="serif">შემოუერთდი თამაშს</span>
+        <span>ჩაწერე გუნდის სახელი. წამყვანი ამ სახელით დაინახავს შენს პასუხებს.</span>
+      </div>
+      <form onSubmit={submit}>
+        <input className="field" value={name} onChange={e => setName(e.target.value)} maxLength={24} placeholder="გუნდის სახელი" autoComplete="off" autoCapitalize="words" required />
+        <button className="ok">შესვლა</button>
+      </form>
+      <div className="err" aria-live="polite">{err}</div>
+    </section>
+  );
+}
+
+function status(d, a, last, second, on) {
+  if (!on || d.reveal && !a.length) return ["", ""];
+  if (last && last.verdict === null) return [`გაგზავნილია: „${last.text}“. წამყვანი ამოწმებს…`, "sent"];
+  if (last && last.verdict === true) return [`✅ სწორია! „${last.text}“ · +${d.me.given ?? (a.length === 1 ? Math.max(0, 5 - last.clue) : 0.5)} ქულა`, "good"];
+  if (second) return [`❌ „${a[0].text}“ არასწორია (0 ქულა). გაქვს მეორე შანსი 0.5 ქულით.${d.accepting ? "" : " დაელოდე შემდეგ მინიშნებას."}`, "second"];
+  if (a.length === 2) return [`❌ „${last.text}“ არასწორია · 0 ქულა. ამ კითხვაზე ცდები ამოიწურა.`, "bad"];
+  if (!d.clues.length) return ["დაელოდე პირველ მინიშნებას…", ""];
+  if (d.accepting) return [`ახლა სწორი პასუხი ${5 - d.clues.length} ქულა ღირს.${d.clues.length < 4 ? " დრო რომ ამოიწურება, შემდეგი მინიშნება თავისით გამოჩნდება." : ""}`, ""];
+  return [d.reveal ? "" : d.open && d.clues.length < 4 ? "შემდეგი მინიშნება მალე გამოჩნდება…" : "პასუხების მიღება დახურულია.", ""];
+}
+
+function Game({ d, token }) {
+  const [guess, setGuess] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const on = d.r > 0;
+  // a = this team's attempts on the current question: [first, second?], verdict null = host still checking
+  const a = d.me.ans || [], last = a[a.length - 1];
+  const second = a.length === 1 && last.verdict === false;
+  const canAns = on && d.accepting && (!a.length || second);
+  useEffect(() => { if (canAns) setGuess(""); }, [canAns]);
+  const [msg, cls] = status(d, a, last, second, on);
+
+  async function submit(e) {
+    e.preventDefault(); setErr("");
+    const text = guess.trim(); if (!text) return;
+    setBusy(true);
+    const r = await post("/api/answer", { token, text });
+    setBusy(false);
+    if (r.error) setErr(r.error);
+  }
+
+  return (
+    <section id="game">
+      <div className="top">
+        <Brand><div className="me"><span>{d.me.name}</span><small>შენი გუნდი</small></div></Brand>
+        <div className="score"><span>{d.me.pts}</span><small>ქულა</small></div>
+      </div>
+
+      {on ? (
+        <div style={{ display: "grid", gap: 12 }}>
+          <div className="qhead"><span className="serif">კითხვა {d.r}</span><span className="chip">{d.cat}</span></div>
+          <Timer left={d.clues.length && !d.reveal ? d.left : null} total={d.total} paused={d.paused} stamp={d}><span className="mute">მოსაფიქრებელი დრო</span></Timer>
+          <Clues r={d.r} clues={d.clues} />
+          <Reveal reveal={d.reveal} />
+        </div>
+      ) : (
+        <div className="panel idle"><div className="serif">ველოდებით წამყვანს</div><div className="mute">კითხვა მალე გამოჩნდება ამ ეკრანზე.</div></div>
+      )}
+
+      <div id="ansbox">
+        {msg && <div className={"status " + cls} aria-live="polite">{msg}</div>}
+        {canAns && (
+          <form id="ans" onSubmit={submit}>
+            <input className="field" value={guess} onChange={e => setGuess(e.target.value)} maxLength={80} placeholder={second ? "მეორე ცდა (0.5 ქულა)" : "ვინ ან რა არის?"} autoComplete="off" />
+            <button className="ok" disabled={busy}>გაგზავნა</button>
+          </form>
+        )}
+        <div className="err" aria-live="polite">{err}</div>
+      </div>
+
+      <details className="panel"><summary>ცხრილი</summary><Board board={d.board} meId={d.me.id} /></details>
+    </section>
+  );
+}

@@ -1,0 +1,13 @@
+# Render.com: New → Blueprint → ამ რეპოზიტორიის არჩევა
+services:
+  - type: web
+    name: kvali
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: node server.js
+    envVars:
+      - key: HOST_KEY
+        generateValue: true
+      - key: NO_OPEN
+        value: "1"

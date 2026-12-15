@@ -1,0 +1,50 @@
+@import url("https://fonts.googleapis.com/css2?family=Noto+Serif+Georgian:wght@500;800&family=Noto+Sans+Georgian:wght@400;600&display=swap");
+:root{color-scheme:dark;--bg:#4a1520;--bg2:#2c0c14;--card:#f4e7c9;--cink:#2b1a12;--cmute:#7a4a32;--ink:#fbefe0;--mute:#dcbdb4;--acc:#22c3b0;--gold:#e9b44c;--bad:#ff8a7a;--line:rgba(255,255,255,.12)}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%;background:var(--bg2)}
+body{margin:0;min-height:100vh;background:radial-gradient(120% 70% at 50% 0,#6e2030 0,var(--bg) 45%,var(--bg2) 100%) fixed;color:var(--ink);font:16px/1.55 "Noto Sans Georgian","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.serif{font-family:"Noto Serif Georgian",Georgia,serif;line-height:1.1;margin:0}
+button,input,select{font:inherit}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:10px 16px;font-weight:600;background:rgba(255,255,255,.12);color:var(--ink);transition:transform .1s,background .2s}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.4;cursor:default;transform:none}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.ok{background:var(--acc);color:#052a26}.gold{background:var(--gold);color:#2b1a12}.ghost{background:transparent;border:1px solid var(--line)}
+.field{width:100%;font-size:16px;padding:12px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:var(--ink)}
+select.field option{color:#000;background:#fff}
+.panel{background:rgba(0,0,0,.24);border:1px solid var(--line);border-radius:20px;padding:18px}
+.mute{color:var(--mute);font-size:14px}
+.hidden{display:none!important}
+.brand{display:flex;align-items:center;gap:12px}
+.brand svg{flex:none}
+.brand b{font:800 clamp(26px,4vw,38px)/1 "Noto Serif Georgian",Georgia,serif;letter-spacing:.01em}
+.brand small{display:block;color:var(--mute);font-size:13px;margin-top:3px}
+.chip{display:inline-block;background:var(--gold);color:#2b1a12;border-radius:999px;padding:5px 14px;font-weight:600;font-size:14px}
+.clues{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.clue{min-height:140px;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.clue.shut{background:repeating-linear-gradient(135deg,rgba(255,255,255,.05) 0 10px,transparent 10px 20px);border:2px dashed rgba(255,255,255,.2);align-items:center;justify-content:center;color:var(--mute)}
+.clue.shut b{font:800 44px "Noto Serif Georgian",serif;opacity:.45}
+.clue.open{background:var(--card);color:var(--cink);box-shadow:0 10px 24px rgba(0,0,0,.35);animation:pop .45s ease-out}
+.clue .k{font-size:12px;font-weight:600;color:var(--cmute);display:flex;justify-content:space-between}
+.clue .ic{font-size:32px;line-height:1}
+.clue .t{font-family:"Noto Serif Georgian",Georgia,serif;font-weight:500;font-size:17px;line-height:1.35}
+.rev{background:var(--card);color:var(--cink);border-radius:18px;padding:18px;animation:pop .5s ease-out}
+.rev .l{color:var(--cmute);font-size:13px;font-weight:600}
+.rev h2,.rev h3{font-size:clamp(24px,4vw,36px);margin:4px 0 8px}
+.rev p{margin:0}
+.board{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.board li{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.06);border-radius:12px;padding:9px 12px}
+.board li.me{outline:2px solid var(--gold)}
+.board .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board .p{margin-inline-start:auto;font:800 22px "Noto Serif Georgian",serif}
+.board .r{width:22px;color:var(--mute);font-size:14px;flex:none}
+.board .dot{width:9px;height:9px;border-radius:50%;background:var(--acc);flex:none}
+.conn{position:fixed;inset-inline:0;bottom:0;background:#b3261e;color:#fff;text-align:center;padding:8px;font-size:14px;z-index:9}
+@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.95)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.timer{position:relative;display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.28);border-radius:12px;padding:8px 12px;overflow:hidden}
+.timer i{position:absolute;inset:auto auto 0 0;height:4px;background:var(--acc);transition:width .25s linear}
+.timer .t{font:800 22px "Noto Serif Georgian",serif;font-variant-numeric:tabular-nums}
+.timer.low i{background:var(--bad)}.timer.low .t{color:var(--bad)}
+.timer.over .t{font-size:16px;color:var(--mute)}
+.timer.paused .t{color:var(--gold)}.timer.paused i{background:var(--gold)}
