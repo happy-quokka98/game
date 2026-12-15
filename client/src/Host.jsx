@@ -60,7 +60,7 @@ function Question({ d, act, msg }) {
       <h2>კითხვა</h2>
       <div className="row">
         <select className="field" aria-label="კრებული" value={set.id} onChange={e => { setPick(e.target.value); setQi(0); }}>
-          {d.sets.map(s => <option key={s.id} value={s.id}>{s.name} კრებული</option>)}
+          {d.sets.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
         <select className="field" aria-label="კითხვა" style={{ flex: "2 1 260px" }} value={qi} onChange={e => setQi(+e.target.value)}>
           {set.items.map((a, i) => <option key={i} value={i}>{d.used.includes(set.id + ":" + i) ? "✓ " : ""}{i + 1}. {a}</option>)}
