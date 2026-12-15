@@ -190,7 +190,7 @@ const server = http.createServer(async (req, res) => {
 if (!fs.existsSync(path.join(PUB, "index.html"))) console.warn("\n  გვერდები აწყობილი არ არის. გაუშვი: npm install && npm run build\n");
 armTimer();
 function start() {
-  server.once("error", e => { if (e.code === "EADDRINUSE" && PORT < 3010) { PORT++; start(); } else { console.error(e.message); process.exit(1); } });
+  server.once("error", e => { if (e.code === "EADDRINUSE" && !process.env.PORT && PORT < 3010) { PORT++; start(); } else { console.error(e.code === "EADDRINUSE" ? "  პორტი " + PORT + " დაკავებულია — ალბათ კვალი უკვე ჩართულია." : e.message); process.exit(1); } });
   server.listen(PORT, "0.0.0.0", () => {
     const ip = (ips()[0] || {}).ip || "localhost";
     console.log("\n  კვალი ჩაირთო!\n");
