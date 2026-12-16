@@ -6,27 +6,48 @@ const ROOT = __dirname, PUB = path.join(ROOT, "dist"), DATA = path.join(ROOT, "d
 const BANK = JSON.parse(fs.readFileSync(path.join(ROOT, "questions.json"), "utf8")).sets;
 let PORT = +process.env.PORT || 3000;
 const CLUE_TIME = (+process.env.CLUE_SEC || 60) * 1000;   // მოსაფიქრებელი დრო თითო მინიშნებაზე (წამი)
+const RANDOM_TIMES = [60, 30, 20, 10];   // რენდომ კრებულის დრო მინიშნებაზე (წამი): 1 წთ, 30, 20, 10
+const RANDOM_MIX = { easy: 8, medium: 8, hard: 8, georgia: 1, science: 1, religion: 1, movies: 1, music: 1, photo: 1 };   // რენდომში მხოლოდ ეს კრებულები და კითხვების რაოდენობა
 const SECOND_CHANCE = 0.5;     // ქულა მეორე ცდით სწორ პასუხზე
 const HOST_KEY = process.env.HOST_KEY || "";   // ონლაინ: წამყვანის პაროლი, /host?key=... ერთხელ შეყვანისთვის
 
 // ---------- state ----------
-const fresh = () => ({ gid: crypto.randomBytes(4).toString("hex"), r: 0, set: null, qi: null, k: 0, open: false, reveal: false, until: 0, paused: 0, used: [], teams: {}, given: {} });
+const fresh = () => ({ gid: crypto.randomBytes(4).toString("hex"), r: 0, set: null, qi: null, k: 0, open: false, reveal: false, until: 0, paused: 0, used: [], rnd: null, teams: {}, given: {} });
 let S = fresh();
 try { S = { ...fresh(), ...JSON.parse(fs.readFileSync(DATA, "utf8")) }; } catch {}
+// random pack: easy/medium/hard tiers in equal parts + RANDOM_MIX questions per allowed set, never repeating asked ones
+const shuf = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function drawRandom() {
+  const keys = [];
+  for (const b of BANK) {
+    const n = RANDOM_MIX[b.id]; if (!n) continue;
+    const all = b.items.map((_, i) => b.id + ":" + i), fresh = all.filter(k => !S.used.includes(k));
+    keys.push(...shuf(fresh.length >= n ? fresh : all).slice(0, n));   // shortcut: pack exhausted -> repeats allowed
+  }
+  S.rnd = shuf(keys);
+}
+function syncRandom() {
+  if (!S.rnd) drawRandom();
+  const items = S.rnd.map(k => { const [id, i] = k.split(":"), b = BANK.find(x => x.id === id); return { ...b.items[+i], from: b.name }; });
+  const at = BANK.findIndex(b => b.id === "random"), pack = { id: "random", name: "🎲 რენდომ", t: RANDOM_TIMES, items };
+  if (at < 0) BANK.unshift(pack); else BANK[at] = pack;
+}
 let saveT;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(DATA, JSON.stringify(S), () => {}), 200); };
 
+syncRandom();
 // broadcast once more when the countdown hits zero so every screen locks
 let tickT;
 function armTimer() { clearTimeout(tickT); if (S.until) tickT = setTimeout(expire, Math.max(0, S.until - Date.now()) + 50); }
 // time's up: open the next clue by itself; after the last one, answers simply close
 function expire() {
   const x = q();
-  if (S.r && x && S.open && !S.reveal && !S.paused && S.k > 0 && S.k < x.k.length && Date.now() >= S.until) { S.k++; S.until = Date.now() + CLUE_TIME; armTimer(); }
+  if (S.r && x && S.open && !S.reveal && !S.paused && S.k > 0 && S.k < x.k.length && Date.now() >= S.until) { S.k++; S.until = Date.now() + clueMs(); armTimer(); }
   broadcast();
 }
 const timeLeft = () => S.paused || Math.max(0, S.until - Date.now());
 const canAnswer = () => S.r && S.open && S.k > 0 && timeLeft() > 0 && !S.reveal;
+const clueMs = () => ((BANK.find(b => b.id === S.set) || {}).t || [])[S.k - 1] * 1000 || CLUE_TIME;
 const q = () => (BANK.find(b => b.id === S.set) || { items: [] }).items[S.qi];
 const pts = id => Object.entries(S.given).reduce((s, [k, v]) => s + (k.endsWith("|" + id) ? v : 0), 0);
 const board = () => Object.entries(S.teams).map(([id, t]) => ({ id, name: t.name, pts: pts(id), answered: !!t.ans[S.r] }))
@@ -42,6 +63,8 @@ function ips() {
 
 const isRemote = u => /^https?:\/\//i.test(u);
 const proxyUrl = (u, extra = "") => !u ? "" : isRemote(u) ? `/api/img?v=${S.gid}&r=${S.r}${extra}` : u;
+const isAudio = u => /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(u);
+const clueUrl = (ic, i, extra = "") => isRemote(ic) ? proxyUrl(ic, extra + "&c=" + i + (isAudio(ic) ? "&a=1" : "")) : ic;
 const imgCache = new Map();
 function loadImg(url) {
   if (imgCache.has(url)) return imgCache.get(url);
@@ -58,9 +81,9 @@ function loadImg(url) {
 
 function pub() {
   const x = q();
-  const clues = S.r && x ? x.k.slice(0, S.k).map(([ic, t], i) => [isRemote(ic) ? proxyUrl(ic, "&c=" + i) : ic, t]) : [];
+  const clues = S.r && x ? x.k.slice(0, S.k).map(([ic, t], i) => [clueUrl(ic, i), t]) : [];
   return {
-    r: S.r, open: S.open, left: timeLeft(), paused: !!S.paused, total: CLUE_TIME, accepting: !!canAnswer(), cat: S.r && x ? x.c : "",
+    r: S.r, open: S.open, left: timeLeft(), paused: !!S.paused, total: clueMs(), accepting: !!canAnswer(), cat: S.r && x ? x.c : "",
     clues, img: S.r && x && (S.k || S.reveal) ? proxyUrl(x.img) : "",
     reveal: S.reveal && x ? { a: x.a, w: x.w } : null, board: board(), port: PORT, ips: ips().map(i => i.ip),
   };
@@ -70,11 +93,11 @@ function hostView() {
   const current = x ? {
     ...x,
     img: proxyUrl(x.img, "&host=1"),
-    k: x.k.map(([ic, t], i) => [isRemote(ic) ? proxyUrl(ic, "&host=1&c=" + i) : ic, t]),
+    k: x.k.map(([ic, t], i) => [clueUrl(ic, i, "&host=1"), t]),
   } : null;
   return {
     ...pub(), set: S.set, qi: S.qi, k: S.k, used: S.used, current,
-    sets: BANK.map(b => ({ id: b.id, name: b.name, items: b.items.map(i => i.img ? i.a + " 📷" : i.a) })),
+    sets: BANK.map(b => ({ id: b.id, name: b.name, items: b.items.map(i => (i.from ? i.a + " · " + i.from : i.a) + (i.img ? " 📷" : "")) })),
     ips: ips(),
     rows: Object.entries(S.teams).sort((a, b) => a[1].at - b[1].at).map(([id, t]) => ({
       id, name: t.name, total: pts(id), ans: t.ans[S.r] || null, given: S.given[S.r + "|" + id] ?? null,
@@ -117,12 +140,12 @@ const HOST = {
   show({ set, qi }) {
     const b = BANK.find(x => x.id === set); if (!b || !b.items[qi]) return "კითხვა ვერ მოიძებნა";
     Object.assign(S, { r: S.r + 1, set, qi: +qi, k: 0, open: true, reveal: false, until: 0, paused: 0 });
-    if (!S.used.includes(set + ":" + qi)) S.used.push(set + ":" + qi);
+    for (const k of [set + ":" + qi, set === "random" && S.rnd[qi]]) if (k && !S.used.includes(k)) S.used.push(k);
     const it = b.items[qi];
     if (isRemote(it.img)) loadImg(it.img).catch(() => {});
     for (const [ic] of it.k) if (isRemote(ic)) loadImg(ic).catch(() => {});
   },
-  clue() { const x = q(); if (!x || S.k >= x.k.length) return "მინიშნებები აღარ არის"; S.k++; S.paused = 0; S.until = Date.now() + CLUE_TIME; armTimer(); },
+  clue() { const x = q(); if (!x || S.k >= x.k.length) return "მინიშნებები აღარ არის"; S.k++; S.paused = 0; S.until = Date.now() + clueMs(); armTimer(); },
   time({ sec }) {
     const v = Number(sec); if (!S.r || !S.k || S.reveal || !Number.isFinite(v) || Math.abs(v) > 600) return "დროს ვერ შევცვლი";
     if (S.paused) S.paused += v * 1000; else { S.until = Math.max(Date.now(), S.until) + v * 1000; armTimer(); }
@@ -134,6 +157,7 @@ const HOST = {
     const last = a[a.length - 1]; last.verdict = !!ok;
     S.given[S.r + "|" + id] = ok ? (a.length === 1 ? Math.max(0, 5 - last.clue) : SECOND_CHANCE) : 0;
   },
+  shuffle() { Object.assign(S, { r: S.r + 1, set: null, qi: null, k: 0, open: false, reveal: false, until: 0, paused: 0 }); clearTimeout(tickT); S.rnd = null; syncRandom(); },
   open({ open }) { S.open = !!open; },
   reveal() { if (!q()) return "კითხვა არ არის"; S.reveal = true; S.open = false; S.until = 0; S.paused = 0; clearTimeout(tickT); },
   score({ id, pts }) {
@@ -143,7 +167,7 @@ const HOST = {
     const a = S.teams[id].ans[S.r]; if (a) a[a.length - 1].verdict = v > 0; // the team sees right/wrong
   },
   remove({ id }) { delete S.teams[id]; for (const k of Object.keys(S.given)) if (k.endsWith("|" + id)) delete S.given[k]; },
-  reset({ teams }) { const keep = teams ? {} : S.teams; S = { ...fresh(), teams: keep }; },
+  reset({ teams }) { const keep = teams ? {} : S.teams; S = { ...fresh(), teams: keep }; syncRandom(); },
 };
 function setName(id, name) {
   name = String(name || "").replace(/\s+/g, " ").trim();
@@ -180,7 +204,15 @@ const server = http.createServer(async (req, res) => {
         if (!isRemote(src)) return send(res, 404, {});
         try {
           const { type, buf } = await loadImg(src);
-          res.writeHead(200, { "Content-Type": type, "Cache-Control": "private, max-age=3600" });
+          const h = { "Content-Type": u.searchParams.get("a") ? (/\.mp3(\?|$)/i.test(src) ? "audio/mpeg" : "audio/mp4") : type, "Cache-Control": "private, max-age=3600", "Accept-Ranges": "bytes" };
+          const m = /^bytes=(\d*)-(\d*)/.exec(req.headers.range || ""); // Safari won't play audio without range replies
+          if (m && (m[1] || m[2])) {
+            const a = m[1] ? +m[1] : Math.max(0, buf.length - +m[2]), b = m[1] && m[2] ? Math.min(+m[2], buf.length - 1) : buf.length - 1;
+            if (a > b) { res.writeHead(416, { "Content-Range": "bytes */" + buf.length }); return res.end(); }
+            res.writeHead(206, { ...h, "Content-Range": `bytes ${a}-${b}/${buf.length}`, "Content-Length": b - a + 1 });
+            return res.end(buf.subarray(a, b + 1));
+          }
+          res.writeHead(200, { ...h, "Content-Length": buf.length });
           return res.end(buf);
         } catch { return send(res, 502, {}); }
       }

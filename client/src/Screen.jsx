@@ -34,7 +34,7 @@ export default function Screen() {
               <div className="qhead"><span className="serif">კითხვა {d.r}</span><span className="chip">{d.cat}</span><span className="state">{d.reveal ? "" : `უპასუხა ${answered}/${d.board.length}`}</span></div>
               <Timer left={d.clues.length && !d.reveal ? d.left : null} total={d.total} paused={d.paused} stamp={d} />
               <Photo img={d.img} k={d.clues.length} reveal={d.reveal} />
-              <Clues r={d.r} clues={d.clues} />
+              <Clues r={d.r} clues={d.clues} auto />
               <Reveal reveal={d.reveal} big />
             </div>
             <aside className="panel"><h2>ცხრილი</h2><Board board={d.board} showAnswered={!d.reveal} /></aside>

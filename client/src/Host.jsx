@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Board, Brand, ConfirmButton, ConnBar, Qr, Timer, isImg, joinUrl, online, post, useLive, useStoredIp } from "./common.jsx";
+import { Board, Brand, ConfirmButton, ConnBar, Qr, Timer, isAudio, isImg, joinUrl, online, post, useLive, useStoredIp } from "./common.jsx";
 import "./host.css";
 
 const small = { minHeight: 36, padding: "4px 12px" };
@@ -66,6 +66,7 @@ function Question({ d, act, msg }) {
           {set.items.map((a, i) => <option key={i} value={i}>{d.used.includes(set.id + ":" + i) ? "✓ " : ""}{i + 1}. {a}</option>)}
         </select>
         <button className="gold" onClick={show}>კითხვის გამოჩენა</button>
+        {set.id === "random" && <ConfirmButton label="🎲 ახალი არჩევა" armed="დარწმუნებული ხარ?" onConfirm={() => { setQi(0); act("shuffle"); }} />}
       </div>
 
       {live ? (
@@ -73,7 +74,7 @@ function Question({ d, act, msg }) {
           <div><div className="meta">კითხვა {d.r} · {c.c}</div><div className="a">{c.a}</div></div>
           <div className="meta">{d.k}/4 მინიშნება<br />{d.open ? "პასუხები ღიაა" : "პასუხები დახურულია"}</div>
           {c.img && <img className="ph" src={c.img} alt="" style={{ gridColumn: "1/-1", maxHeight: 160 }} />}
-          <ol>{c.k.map((k, i) => <li key={i} className={i < d.k ? "on" : ""}><i>{i + 1}</i><span>{isImg(k[0]) ? <img className="ph" src={k[0]} alt="" /> : k[0]} {k[1]}</span></li>)}</ol>
+          <ol>{c.k.map((k, i) => <li key={i} className={i < d.k ? "on" : ""}><i>{i + 1}</i><span>{isAudio(k[0]) ? <audio controls preload="none" src={k[0]} /> : isImg(k[0]) ? <img className="ph" src={k[0]} alt="" /> : k[0]} {k[1]}</span></li>)}</ol>
         </div>
       ) : <div className="empty">აირჩიე კითხვა და დააჭირე „კითხვის გამოჩენას“. მოთამაშეები ჯერ მხოლოდ კატეგორიას დაინახავენ.</div>}
 
