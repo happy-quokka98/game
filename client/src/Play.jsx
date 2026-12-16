@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Board, Brand, Clues, ConnBar, Reveal, Timer, post, useLive } from "./common.jsx";
+import { Board, Brand, Clues, ConnBar, Photo, Reveal, Timer, post, useLive } from "./common.jsx";
 import "./play.css";
 
 let saved = null;
@@ -78,7 +78,8 @@ function Game({ d, token }) {
         <div style={{ display: "grid", gap: 12 }}>
           <div className="qhead"><span className="serif">კითხვა {d.r}</span><span className="chip">{d.cat}</span></div>
           <Timer left={d.clues.length && !d.reveal ? d.left : null} total={d.total} paused={d.paused} stamp={d}><span className="mute">მოსაფიქრებელი დრო</span></Timer>
-          <Clues r={d.r} clues={d.clues} />
+          <Photo img={d.img} k={d.clues.length} reveal={d.reveal} />
+              <Clues r={d.r} clues={d.clues} />
           <Reveal reveal={d.reveal} />
         </div>
       ) : (

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Board, Brand, Clues, ConnBar, Qr, Reveal, Timer, joinUrl, useLive, useStoredIp } from "./common.jsx";
+import { Board, Brand, Clues, ConnBar, Photo, Qr, Reveal, Timer, joinUrl, useLive, useStoredIp } from "./common.jsx";
 import "./screen.css";
 
 export default function Screen() {
@@ -33,6 +33,7 @@ export default function Screen() {
             <div>
               <div className="qhead"><span className="serif">კითხვა {d.r}</span><span className="chip">{d.cat}</span><span className="state">{d.reveal ? "" : `უპასუხა ${answered}/${d.board.length}`}</span></div>
               <Timer left={d.clues.length && !d.reveal ? d.left : null} total={d.total} paused={d.paused} stamp={d} />
+              <Photo img={d.img} k={d.clues.length} reveal={d.reveal} />
               <Clues r={d.r} clues={d.clues} />
               <Reveal reveal={d.reveal} big />
             </div>

@@ -10,7 +10,7 @@ const SECOND_CHANCE = 0.5;     // ქულა მეორე ცდით ს�
 const HOST_KEY = process.env.HOST_KEY || "";   // ონლაინ: წამყვანის პაროლი, /host?key=... ერთხელ შეყვანისთვის
 
 // ---------- state ----------
-const fresh = () => ({ r: 0, set: null, qi: null, k: 0, open: false, reveal: false, until: 0, paused: 0, used: [], teams: {}, given: {} });
+const fresh = () => ({ gid: crypto.randomBytes(4).toString("hex"), r: 0, set: null, qi: null, k: 0, open: false, reveal: false, until: 0, paused: 0, used: [], teams: {}, given: {} });
 let S = fresh();
 try { S = { ...fresh(), ...JSON.parse(fs.readFileSync(DATA, "utf8")) }; } catch {}
 let saveT;
@@ -40,18 +40,41 @@ function ips() {
   return out.sort((a, b) => rank(a.ip) - rank(b.ip) || /virtual|vethernet|wsl|vmware|vbox/i.test(a.name) - /virtual|vethernet|wsl|vmware|vbox/i.test(b.name));
 }
 
+const isRemote = u => /^https?:\/\//i.test(u);
+const proxyUrl = (u, extra = "") => !u ? "" : isRemote(u) ? `/api/img?v=${S.gid}&r=${S.r}${extra}` : u;
+const imgCache = new Map();
+function loadImg(url) {
+  if (imgCache.has(url)) return imgCache.get(url);
+  if (imgCache.size > 60) imgCache.delete(imgCache.keys().next().value);
+  const p = fetch(url, { headers: { "User-Agent": "KvaliTriviaGame/1.0 (https://github.com/kvali)" }, signal: AbortSignal.timeout(12000) })
+    .then(async r => {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return { type: r.headers.get("content-type") || "image/jpeg", buf: Buffer.from(await r.arrayBuffer()) };
+    })
+    .catch(e => { imgCache.delete(url); throw e; });
+  imgCache.set(url, p);
+  return p;
+}
+
 function pub() {
   const x = q();
+  const clues = S.r && x ? x.k.slice(0, S.k).map(([ic, t], i) => [isRemote(ic) ? proxyUrl(ic, "&c=" + i) : ic, t]) : [];
   return {
-    r: S.r, open: S.open, left: timeLeft(), paused: !!S.paused, total: CLUE_TIME, accepting: !!canAnswer(), cat: S.r && x ? x.c : "", clues: S.r && x ? x.k.slice(0, S.k) : [],
+    r: S.r, open: S.open, left: timeLeft(), paused: !!S.paused, total: CLUE_TIME, accepting: !!canAnswer(), cat: S.r && x ? x.c : "",
+    clues, img: S.r && x && (S.k || S.reveal) ? proxyUrl(x.img) : "",
     reveal: S.reveal && x ? { a: x.a, w: x.w } : null, board: board(), port: PORT, ips: ips().map(i => i.ip),
   };
 }
 function hostView() {
   const x = q();
+  const current = x ? {
+    ...x,
+    img: proxyUrl(x.img, "&host=1"),
+    k: x.k.map(([ic, t], i) => [isRemote(ic) ? proxyUrl(ic, "&host=1&c=" + i) : ic, t]),
+  } : null;
   return {
-    ...pub(), set: S.set, qi: S.qi, k: S.k, used: S.used, current: x || null,
-    sets: BANK.map(b => ({ id: b.id, name: b.name, items: b.items.map(i => i.a) })),
+    ...pub(), set: S.set, qi: S.qi, k: S.k, used: S.used, current,
+    sets: BANK.map(b => ({ id: b.id, name: b.name, items: b.items.map(i => i.img ? i.a + " 📷" : i.a) })),
     ips: ips(),
     rows: Object.entries(S.teams).sort((a, b) => a[1].at - b[1].at).map(([id, t]) => ({
       id, name: t.name, total: pts(id), ans: t.ans[S.r] || null, given: S.given[S.r + "|" + id] ?? null,
@@ -82,7 +105,7 @@ const teamByToken = tok => Object.entries(S.teams).find(([, t]) => t.token === t
 function body(req) {
   return new Promise(ok => { let d = ""; req.on("data", c => { d += c; if (d.length > 1e4) req.destroy(); }); req.on("end", () => { try { ok(JSON.parse(d || "{}")); } catch { ok({}); } }); });
 }
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon" };
 function file(res, name) {
   const p = path.join(PUB, name);
   if (!p.startsWith(PUB)) return send(res, 404, {});
@@ -95,6 +118,9 @@ const HOST = {
     const b = BANK.find(x => x.id === set); if (!b || !b.items[qi]) return "კითხვა ვერ მოიძებნა";
     Object.assign(S, { r: S.r + 1, set, qi: +qi, k: 0, open: true, reveal: false, until: 0, paused: 0 });
     if (!S.used.includes(set + ":" + qi)) S.used.push(set + ":" + qi);
+    const it = b.items[qi];
+    if (isRemote(it.img)) loadImg(it.img).catch(() => {});
+    for (const [ic] of it.k) if (isRemote(ic)) loadImg(ic).catch(() => {});
   },
   clue() { const x = q(); if (!x || S.k >= x.k.length) return "მინიშნებები აღარ არის"; S.k++; S.paused = 0; S.until = Date.now() + CLUE_TIME; armTimer(); },
   time({ sec }) {
@@ -143,6 +169,20 @@ const server = http.createServer(async (req, res) => {
           return res.end();
         }
         return isHost(req) ? file(res, "index.html") : send(res, 403, { error: HOST_KEY ? "გახსენი /host?key=შენი_პაროლი" : "წამყვანის პანელი მხოლოდ სერვერის კომპიუტერიდან იხსნება" });
+      }
+      if (p === "/api/img") {
+        const x = q();
+        if (!S.r || !x || +u.searchParams.get("r") !== S.r) return send(res, 404, {});
+        const host = isHost(req), ci = u.searchParams.get("c");
+        if (!host && !(S.k || S.reveal)) return send(res, 403, {});
+        if (ci != null && !host && (+ci < 0 || +ci >= S.k)) return send(res, 403, {});
+        const src = ci != null ? (x.k[+ci] || [])[0] : x.img;
+        if (!isRemote(src)) return send(res, 404, {});
+        try {
+          const { type, buf } = await loadImg(src);
+          res.writeHead(200, { "Content-Type": type, "Cache-Control": "private, max-age=3600" });
+          return res.end(buf);
+        } catch { return send(res, 502, {}); }
       }
       if (p === "/events") {
         const kind = u.searchParams.get("as");

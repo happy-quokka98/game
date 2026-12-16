@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Board, Brand, ConfirmButton, ConnBar, Qr, Timer, joinUrl, online, post, useLive, useStoredIp } from "./common.jsx";
+import { Board, Brand, ConfirmButton, ConnBar, Qr, Timer, isImg, joinUrl, online, post, useLive, useStoredIp } from "./common.jsx";
 import "./host.css";
 
 const small = { minHeight: 36, padding: "4px 12px" };
@@ -72,7 +72,8 @@ function Question({ d, act, msg }) {
         <div className="cur">
           <div><div className="meta">კითხვა {d.r} · {c.c}</div><div className="a">{c.a}</div></div>
           <div className="meta">{d.k}/4 მინიშნება<br />{d.open ? "პასუხები ღიაა" : "პასუხები დახურულია"}</div>
-          <ol>{c.k.map((k, i) => <li key={i} className={i < d.k ? "on" : ""}><i>{i + 1}</i><span>{k[0]} {k[1]}</span></li>)}</ol>
+          {c.img && <img className="ph" src={c.img} alt="" style={{ gridColumn: "1/-1", maxHeight: 160 }} />}
+          <ol>{c.k.map((k, i) => <li key={i} className={i < d.k ? "on" : ""}><i>{i + 1}</i><span>{isImg(k[0]) ? <img className="ph" src={k[0]} alt="" /> : k[0]} {k[1]}</span></li>)}</ol>
         </div>
       ) : <div className="empty">აირჩიე კითხვა და დააჭირე „კითხვის გამოჩენას“. მოთამაშეები ჯერ მხოლოდ კატეგორიას დაინახავენ.</div>}
 

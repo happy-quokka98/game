@@ -56,12 +56,15 @@ export function Timer({ left, total, paused, stamp, children, style }) {
   );
 }
 
+// a clue's icon slot may hold a picture path or URL instead of an emoji
+export const isImg = s => /^(https?:|\/)|\.(png|jpe?g|webp|gif|svg)$/i.test(s);
+
 // open cards keep their key, so they don't re-animate on every update
 export function Clues({ r, clues }) {
   return (
     <div className="clues" id="clues">
       {[0, 1, 2, 3].map(i => clues[i]
-        ? <div key={r + "o" + i} className="clue open"><div className="k"><span>მინიშნება {i + 1}</span><span>{4 - i} ქულა</span></div><div className="ic">{clues[i][0]}</div><div className="t">{clues[i][1]}</div></div>
+        ? <div key={r + "o" + i} className="clue open"><div className="k"><span>მინიშნება {i + 1}</span><span>{4 - i} ქულა</span></div>{isImg(clues[i][0]) ? <img className="ph" src={clues[i][0]} alt="ფოტო მინიშნება" /> : <div className="ic">{clues[i][0]}</div>}<div className="t">{clues[i][1]}</div></div>
         : <div key={r + "s" + i} className="clue shut"><b>?</b><span>{4 - i} ქულა</span></div>)}
     </div>
   );
@@ -79,6 +82,13 @@ export function Board({ board, meId, showAnswered }) {
       )) : <li className="mute">ჯერ გუნდები არ შემოსულან.</li>}
     </ol>
   );
+}
+
+// blurred photo mode: the picture sharpens with every clue and is clear once the answer is revealed
+const BLUR = [0, 28, 18, 10, 4];
+export function Photo({ img, k, reveal }) {
+  if (!img) return null;
+  return <div className="photo"><img src={img} alt="ბუნდოვანი ფოტო" style={{ filter: `blur(${reveal ? 0 : BLUR[k] ?? 0}px)` }} /></div>;
 }
 
 export function Reveal({ reveal, big }) {
