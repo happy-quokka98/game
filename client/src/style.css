@@ -52,3 +52,11 @@ select.field option{color:#000;background:#fff}
 .timer.low i{background:var(--bad)}.timer.low .t{color:var(--bad)}
 .timer.over .t{font-size:16px;color:var(--mute)}
 .timer.paused .t{color:var(--gold)}.timer.paused i{background:var(--gold)}
+
+.final{display:grid;gap:12px;text-align:center}.final .ttl{font-size:30px}.final .mine{font-size:18px;color:var(--gold)}
+.final ol{list-style:none;margin:0;padding:0;display:grid;gap:6px;text-align:left}
+.final li{display:flex;gap:12px;align-items:center;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.07)}
+.final li.top{font-weight:700;background:rgba(233,180,76,.16)}.final li.me{outline:2px solid var(--acc)}
+.final .m{width:2em;text-align:center}.final .n{flex:1}.final .p{font-variant-numeric:tabular-nums}
+.final.big{max-width:900px;margin:30px auto}.final.big .ttl{font-size:56px}.final.big li{font-size:28px;padding:14px 20px}.final.big li.top{font-size:36px}
+.vid{width:100%;max-height:46vh;border-radius:12px;background:#000;display:block}

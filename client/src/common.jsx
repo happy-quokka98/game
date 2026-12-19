@@ -33,6 +33,61 @@ export async function post(url, data) {
   } catch { return { error: "სერვერთან კავშირი ვერ დამყარდა" }; }
 }
 
+// sound + vibration. Browsers allow sound only after a first tap, so the audio context wakes on the first gesture.
+let ctx, active = false, muted = false;
+try { muted = localStorage.getItem("kvali-mute") === "1"; } catch {}
+const wake = () => { try { ctx ||= new (window.AudioContext || window.webkitAudioContext)(); ctx.resume?.(); } catch {} };
+addEventListener("pointerdown", wake); addEventListener("keydown", wake);
+const CUES = {   // [frequencies, wave, vibration]
+  clue: [[660, 880], "sine", 80], tick: [[1000], "square", 25], buzz: [[160, 120], "sawtooth", [300]],
+  good: [[523, 659, 784], "triangle", [60, 40, 60]], bad: [[220, 165], "square", 250],
+  reveal: [[440, 554, 659], "triangle", 120], fanfare: [[523, 659, 784, 1047, 1319], "triangle", [100, 50, 100, 50, 300]],
+};
+export function cue(name) {
+  if (!active || muted) return;
+  const [fs, wave, vib] = CUES[name];
+  try { navigator.vibrate?.(vib); } catch {}
+  if (!ctx || ctx.state !== "running") return;
+  fs.forEach((f, i) => {
+    const t = ctx.currentTime + i * (name === "tick" ? 0 : .13), o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = wave; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.18, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + (name === "tick" ? .06 : .3));
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .35);
+  });
+}
+// plays a cue when something changes in the live update: new clue, answer revealed, verdict on my answer, game over
+export function useCues(d) {
+  active = true;
+  const prev = useRef(null);
+  useEffect(() => {
+    const ans = d.me && d.me.ans || [], last = ans[ans.length - 1];
+    const cur = { r: d.r, k: d.clues.length, rev: !!d.reveal, over: !!d.over, v: last ? last.verdict : null, n: ans.length };
+    const o = prev.current; prev.current = cur;
+    if (!o) return;
+    if (cur.over && !o.over) cue("fanfare");
+    else if (cur.r === o.r && !cur.over) {
+      if (typeof cur.v === "boolean" && (cur.v !== o.v || cur.n !== o.n)) cue(cur.v ? "good" : "bad");
+      else if (cur.rev && !o.rev) cue("reveal");
+      else if (cur.k > o.k) cue("clue");
+    }
+  }, [d]);
+}
+export function SndButton() {
+  const [m, setM] = useState(muted);
+  return <button className="ghost" aria-label="ხმა" onClick={() => { muted = !muted; setM(muted); wake(); try { localStorage.setItem("kvali-mute", muted ? "1" : "0"); } catch {} }} style={{ position: "fixed", left: 12, bottom: 56, zIndex: 8, fontSize: 14, minHeight: 36 }}>{m ? "🔇 ხმა გამორთულია" : "🔊 ხმა"}</button>;
+}
+
+// final screen: podium for the top three, then everyone else
+export function Final({ board, meId, big }) {
+  const medal = ["🥇", "🥈", "🥉"], mine = board.findIndex(t => t.id === meId);
+  return (
+    <div className={"final panel" + (big ? " big" : "")}>
+      <div className="serif ttl">🏁 თამაში დასრულდა</div>
+      {mine >= 0 && <div className="mine">შენი ადგილი: <b>{mine + 1}</b> · {board[mine].pts} ქულა</div>}
+      <ol>{board.map((t, i) => <li key={t.id} className={(i < 3 ? "top " : "") + (t.id === meId ? "me" : "")}><span className="m">{medal[i] || i + 1}</span><span className="n">{t.name}</span><span className="p">{t.pts}</span></li>)}</ol>
+    </div>
+  );
+}
+
 // countdown: the server sends ms left, so clocks on phones don't need to match.
 // stamp = the update object; a new one restarts the count from its `left`.
 export function Timer({ left, total, paused, stamp, children, style }) {
@@ -45,6 +100,13 @@ export function Timer({ left, total, paused, stamp, children, style }) {
     return () => clearInterval(t);
   }, [stamp, left, paused]);
   const ms = paused ? left || 0 : Math.max(0, at.current.end - Date.now()), s = Math.ceil(ms / 1000);
+  const seen = useRef();
+  useEffect(() => {
+    if (left == null || paused) return;
+    if (s <= 5 && s > 0 && seen.current !== s) cue("tick");
+    if (s === 0 && seen.current > 0) cue("buzz");
+    seen.current = s;
+  });
   const cls = ["timer", left == null && "hidden", ms > 0 && s <= 10 && "low", ms === 0 && "over", paused && "paused"].filter(Boolean).join(" ");
   return (
     <div className={cls} style={style} id="timer">
@@ -57,7 +119,41 @@ export function Timer({ left, total, paused, stamp, children, style }) {
 }
 
 // a clue's icon slot may hold a picture path or URL instead of an emoji
+export const isVideo = s => /[?&]v=1(&|$)|\.(webm|ogv|mp4)$/i.test(s);
 export const isAudio = s => /[?&]a=1(&|$)|\.(mp3|m4a|aac|ogg|wav)$/i.test(s);
+// previews are 30s long; the game plays only the first 10
+export function Clip({ src, auto }) {
+  const stop = e => { if (e.target.currentTime >= 10) { e.target.pause(); e.target.currentTime = 0; } };
+  return <audio className="au" controls autoPlay={auto} preload="auto" src={src + "#t=0,10"} onTimeUpdate={stop} />;
+}
+// short silent clip: loops, no sound, starts by itself where the browser allows it
+export const Vid = ({ src, auto }) => <video className="vid" src={src} controls loop muted playsInline autoPlay={auto} preload="auto" />;
+// auto mode status line for the lobby / header (empty when auto mode is off)
+export function autoText(d) {
+  const a = d.auto; if (!a || !a.on) return "";
+  if (a.phase === "lobby") return `ავტომატური თამაში იწყება, როცა ${a.need} გუნდი შეიკრიბება · ახლა ${a.have}/${a.need}`;
+  if (a.phase === "starting") return "ყველა შეიკრიბა! თამაში რამდენიმე წამში იწყება…";
+  if (a.phase === "done") return "თამაში დასრულდა! ახალი თამაში მალე დაიწყება.";
+  return `კითხვა ${a.n}/${a.of} · 30 წამი თითო მინიშნებაზე`;
+}
+export const qLabel = d => d.auto && d.auto.on && (d.auto.phase === "q" || d.auto.phase === "rev") ? `კითხვა ${d.auto.n}/${d.auto.of}` : `კითხვა ${d.r}`;
+// browsers only allow fullscreen after a user gesture, so on a computer the first click/key opens it
+export function useFullscreen() {
+  const [fs, setFs] = useState(!!document.fullscreenElement);
+  useEffect(() => {
+    const desktop = matchMedia("(hover:hover) and (pointer:fine)").matches;
+    const enter = () => { if (desktop && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); };
+    const sync = () => setFs(!!document.fullscreenElement);
+    const once = () => { enter(); off(); };
+    const off = () => { removeEventListener("pointerdown", once); removeEventListener("keydown", once); };
+    addEventListener("pointerdown", once); addEventListener("keydown", once); document.addEventListener("fullscreenchange", sync);
+    return () => { off(); document.removeEventListener("fullscreenchange", sync); };
+  }, []);
+  return fs;
+}
+export function FsButton({ fs }) {
+  return fs ? null : <button className="ghost" onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})} style={{ position: "fixed", left: 12, bottom: 12, zIndex: 8, fontSize: 14, minHeight: 36 }}>⛶ სრული ეკრანი</button>;
+}
 export const isImg = s => /^(https?:|\/)|\.(png|jpe?g|webp|gif|svg)$/i.test(s);
 
 // open cards keep their key, so they don't re-animate on every update
@@ -65,7 +161,7 @@ export function Clues({ r, clues, auto }) {
   return (
     <div className="clues" id="clues">
       {[0, 1, 2, 3].map(i => clues[i]
-        ? <div key={r + "o" + i} className="clue open"><div className="k"><span>მინიშნება {i + 1}</span><span>{4 - i} ქულა</span></div>{isAudio(clues[i][0]) ? <audio className="au" controls autoPlay={auto} preload="auto" src={clues[i][0]} /> : isImg(clues[i][0]) ? <img className="ph" src={clues[i][0]} alt="ფოტო მინიშნება" /> : <div className="ic">{clues[i][0]}</div>}<div className="t">{clues[i][1]}</div></div>
+        ? <div key={r + "o" + i} className="clue open"><div className="k"><span>მინიშნება {i + 1}</span><span>{4 - i} ქულა</span></div>{isAudio(clues[i][0]) ? <Clip src={clues[i][0]} auto={auto} /> : isVideo(clues[i][0]) ? <Vid src={clues[i][0]} auto /> : isImg(clues[i][0]) ? <img className="ph" src={clues[i][0]} alt="ფოტო მინიშნება" /> : <div className="ic">{clues[i][0]}</div>}<div className="t">{clues[i][1]}</div></div>
         : <div key={r + "s" + i} className="clue shut"><b>?</b><span>{4 - i} ქულა</span></div>)}
     </div>
   );

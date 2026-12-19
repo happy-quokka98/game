@@ -1,10 +1,12 @@
 import { useEffect } from "react";
-import { Board, Brand, Clues, ConnBar, Photo, Qr, Reveal, Timer, joinUrl, useLive, useStoredIp } from "./common.jsx";
+import { Board, Brand, Clues, Final, FsButton, SndButton, useCues, useFullscreen, autoText, qLabel, ConnBar, Photo, Qr, Reveal, Timer, joinUrl, useLive, useStoredIp } from "./common.jsx";
 import "./screen.css";
 
 export default function Screen() {
   const [d, down] = useLive("/events");
   const [ip] = useStoredIp();
+  const fs = useFullscreen();
+  useCues(d || { r: 0, clues: [], board: [] });
   useEffect(() => { document.title = "კვალი — დიდი ეკრანი"; }, []);
   if (!d) return <ConnBar down={down} />;
 
@@ -18,20 +20,21 @@ export default function Screen() {
           {on && <div className="mini"><Qr url={url} /><div><b>შემოდი თამაშში</b><span className="mute">{url}</span></div></div>}
         </header>
 
-        {!on ? (
+        {d.over ? <Final board={d.board} big /> : !on ? (
           <section id="lobby">
             <Qr url={url} />
             <div>
               <h1>დაასკანერე და შემოდი</h1>
               <div className="mute" style={{ fontSize: 20 }}>ან გახსენი ტელეფონში:</div>
               <div className="url">{url}</div>
+              <div className="serif" style={{ fontSize: 22, margin: "10px 0" }}>{autoText(d)}</div>
               <ol>{d.board.map(t => <li key={t.id}>{t.name}</li>)}</ol>
             </div>
           </section>
         ) : (
           <main>
             <div>
-              <div className="qhead"><span className="serif">კითხვა {d.r}</span><span className="chip">{d.cat}</span><span className="state">{d.reveal ? "" : `უპასუხა ${answered}/${d.board.length}`}</span></div>
+              <div className="qhead"><span className="serif">{qLabel(d)}</span><span className="chip">{d.cat}</span><span className="state">{d.reveal ? "" : `უპასუხა ${answered}/${d.board.length}`}</span></div>
               <Timer left={d.clues.length && !d.reveal ? d.left : null} total={d.total} paused={d.paused} stamp={d} />
               <Photo img={d.img} k={d.clues.length} reveal={d.reveal} />
               <Clues r={d.r} clues={d.clues} auto />
@@ -41,6 +44,7 @@ export default function Screen() {
           </main>
         )}
       </div>
+      <FsButton fs={fs} /><SndButton />
       <ConnBar down={down} />
     </div>
   );

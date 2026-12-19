@@ -2,36 +2,55 @@
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
 const { exec } = require("child_process");
 
-const ROOT = __dirname, PUB = path.join(ROOT, "dist"), DATA = path.join(ROOT, "data.json");
+const ROOT = __dirname, PUB = path.join(ROOT, "dist"), DATA = process.env.DATA_FILE || path.join(ROOT, "data.json"), CACHE = process.env.CACHE_DIR || path.join(ROOT, "cache");   // DATA_FILE: point at a mounted disk to survive restarts
+const { isMatch } = require("./match.js");
 const BANK = JSON.parse(fs.readFileSync(path.join(ROOT, "questions.json"), "utf8")).sets;
 let PORT = +process.env.PORT || 3000;
-const CLUE_TIME = (+process.env.CLUE_SEC || 60) * 1000;   // მოსაფიქრებელი დრო თითო მინიშნებაზე (წამი)
-const RANDOM_TIMES = [60, 30, 20, 10];   // რენდომ კრებულის დრო მინიშნებაზე (წამი): 1 წთ, 30, 20, 10
+const CLUE_TIME = (+process.env.CLUE_SEC || 30) * 1000;   // მოსაფიქრებელი დრო თითო მინიშნებაზე (წამი)
+const RANDOM_TIMES = [30, 30, 30, 30];   // რენდომ კრებულის დრო მინიშნებაზე (წამი)
 const RANDOM_MIX = { easy: 8, medium: 8, hard: 8, georgia: 1, science: 1, religion: 1, movies: 1, music: 1, photo: 1 };   // რენდომში მხოლოდ ეს კრებულები და კითხვების რაოდენობა
+const AUTO_PLAYERS = 5, AUTO_QUESTIONS = 10, AUTO_CLUE = 30;   // ავტომატური რეჟიმი: მოთამაშეები, კითხვები, წამი მინიშნებაზე
+const AUTO_START_MS = 10000, AUTO_REVEAL_MS = 10000, AUTO_DONE_MS = 60000;
 const SECOND_CHANCE = 0.5;     // ქულა მეორე ცდით სწორ პასუხზე
 const HOST_KEY = process.env.HOST_KEY || "";   // ონლაინ: წამყვანის პაროლი, /host?key=... ერთხელ შეყვანისთვის
 
 // ---------- state ----------
-const fresh = () => ({ gid: crypto.randomBytes(4).toString("hex"), r: 0, set: null, qi: null, k: 0, open: false, reveal: false, until: 0, paused: 0, used: [], rnd: null, teams: {}, given: {} });
+const fresh = () => ({ gid: crypto.randomBytes(4).toString("hex"), r: 0, set: null, qi: null, k: 0, open: false, reveal: false, over: false, until: 0, paused: 0, used: [], rnd: null, auto: { on: process.env.AUTO === "1", phase: "lobby", at: 0, n: 0 }, teams: {}, given: {} });
 let S = fresh();
 try { S = { ...fresh(), ...JSON.parse(fs.readFileSync(DATA, "utf8")) }; } catch {}
+// media whose link is dead (404/410/403 or a failed load) is kept out of the random pack and flagged for the host
+const BAD = new Set();
+const isRemote = u => /^https?:\/\//i.test(u);
+const mediaOf = it => [it.img, ...it.k.map(k => k[0])].filter(x => x && isRemote(x));
+const broken = it => mediaOf(it).some(u => BAD.has(u));
+const keyOf = a => String(a || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 // random pack: easy/medium/hard tiers in equal parts + RANDOM_MIX questions per allowed set, never repeating asked ones
 const shuf = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function drawRandom() {
-  const keys = [];
+  const keys = [], taken = new Set();   // taken: every alias of questions already chosen or asked, so "წმინდა ნინო" never comes twice
+  const itemOf = k => { const [id, i] = k.split(":"); return (BANK.find(x => x.id === id) || { items: [] }).items[+i]; };
+  const names = it => [it.a, ...(it.al || [])].map(keyOf).filter(x => x.length >= 4);
+  for (const k of S.used) { const it = k.startsWith("random:") ? null : itemOf(k); if (it) names(it).forEach(n => taken.add(n)); }
   for (const b of BANK) {
     const n = RANDOM_MIX[b.id]; if (!n) continue;
-    const all = b.items.map((_, i) => b.id + ":" + i), fresh = all.filter(k => !S.used.includes(k));
-    keys.push(...shuf(fresh.length >= n ? fresh : all).slice(0, n));   // shortcut: pack exhausted -> repeats allowed
+    const all = b.items.map((_, i) => b.id + ":" + i).filter(k => !broken(itemOf(k)));
+    const fresh = all.filter(k => !S.used.includes(k));
+    const clean = shuf([...fresh]).filter(k => !names(itemOf(k)).some(x => taken.has(x)));
+    const pick = [...clean, ...shuf(fresh.filter(k => !clean.includes(k))), ...shuf(all.filter(k => !fresh.includes(k)))];   // fallbacks: allow clashes, then repeats
+    const got = [];
+    for (const k of pick) { if (got.length >= n) break; if (got.some(g => names(itemOf(g)).some(x => names(itemOf(k)).includes(x)))) continue; got.push(k); }
+    got.forEach(k => names(itemOf(k)).forEach(x => taken.add(x)));
+    keys.push(...got);
   }
   S.rnd = shuf(keys);
 }
 function syncRandom() {
   if (!S.rnd) drawRandom();
-  const items = S.rnd.map(k => { const [id, i] = k.split(":"), b = BANK.find(x => x.id === id); return { ...b.items[+i], from: b.name }; });
+  const items = S.rnd.map(k => { const [id, i] = k.split(":"), b = BANK.find(x => x.id === id); return { ...b.items[+i], from: b.name, key: k }; });
   const at = BANK.findIndex(b => b.id === "random"), pack = { id: "random", name: "🎲 რენდომ", t: RANDOM_TIMES, items };
   if (at < 0) BANK.unshift(pack); else BANK[at] = pack;
 }
+S.auto.on = process.env.AUTO === "1";   // auto mode is opt-in; a host runs the game by default
 let saveT;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(DATA, JSON.stringify(S), () => {}), 200); };
 
@@ -47,7 +66,13 @@ function expire() {
 }
 const timeLeft = () => S.paused || Math.max(0, S.until - Date.now());
 const canAnswer = () => S.r && S.open && S.k > 0 && timeLeft() > 0 && !S.reveal;
-const clueMs = () => ((BANK.find(b => b.id === S.set) || {}).t || [])[S.k - 1] * 1000 || CLUE_TIME;
+const clueMs = () => S.auto.on && S.auto.phase === "q" ? AUTO_CLUE * 1000 : ((BANK.find(b => b.id === S.set) || {}).t || [])[S.k - 1] * 1000 || CLUE_TIME;
+const aliasIndex = new Map();   // aliases of the other questions in the same pack: a typo fix must not land on a different known answer
+const rivalsOf = x => {
+  const id = x.key ? x.key.split(":")[0] : S.set;
+  if (!aliasIndex.has(id)) aliasIndex.set(id, ((BANK.find(b => b.id === id) || { items: [] }).items).flatMap(i => i.al.map(a => [i.a, a])));
+  return aliasIndex.get(id).filter(e => e[0] !== x.a).map(e => e[1]);
+};
 const q = () => (BANK.find(b => b.id === S.set) || { items: [] }).items[S.qi];
 const pts = id => Object.entries(S.given).reduce((s, [k, v]) => s + (k.endsWith("|" + id) ? v : 0), 0);
 const board = () => Object.entries(S.teams).map(([id, t]) => ({ id, name: t.name, pts: pts(id), answered: !!t.ans[S.r] }))
@@ -61,29 +86,51 @@ function ips() {
   return out.sort((a, b) => rank(a.ip) - rank(b.ip) || /virtual|vethernet|wsl|vmware|vbox/i.test(a.name) - /virtual|vethernet|wsl|vmware|vbox/i.test(b.name));
 }
 
-const isRemote = u => /^https?:\/\//i.test(u);
 const proxyUrl = (u, extra = "") => !u ? "" : isRemote(u) ? `/api/img?v=${S.gid}&r=${S.r}${extra}` : u;
 const isAudio = u => /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(u);
-const clueUrl = (ic, i, extra = "") => isRemote(ic) ? proxyUrl(ic, extra + "&c=" + i + (isAudio(ic) ? "&a=1" : "")) : ic;
+const isVideo = u => /\.(webm|ogv|mp4)(\?|$)/i.test(u);
+const clueUrl = (ic, i, extra = "") => isRemote(ic) ? proxyUrl(ic, extra + "&c=" + i + (isAudio(ic) ? "&a=1" : isVideo(ic) ? "&v=1" : "")) : ic;
 const imgCache = new Map();
+const cacheFile = url => path.join(CACHE, crypto.createHash("sha1").update(url).digest("hex"));
 function loadImg(url) {
   if (imgCache.has(url)) return imgCache.get(url);
-  if (imgCache.size > 60) imgCache.delete(imgCache.keys().next().value);
-  const p = fetch(url, { headers: { "User-Agent": "KvaliTriviaGame/1.0 (https://github.com/kvali)" }, signal: AbortSignal.timeout(12000) })
-    .then(async r => {
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return { type: r.headers.get("content-type") || "image/jpeg", buf: Buffer.from(await r.arrayBuffer()) };
-    })
-    .catch(e => { imgCache.delete(url); throw e; });
+  if (imgCache.size > 20) imgCache.delete(imgCache.keys().next().value);
+  const p = (async () => {
+    try { return { type: fs.readFileSync(cacheFile(url) + ".type", "utf8"), buf: fs.readFileSync(cacheFile(url)) }; } catch {}   // already fetched once
+    const r = await fetch(url, { headers: { "User-Agent": "KvaliTriviaGame/1.0 (https://github.com/kvali)" }, signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status });
+    const out = { type: r.headers.get("content-type") || "image/jpeg", buf: Buffer.from(await r.arrayBuffer()) };
+    try { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(cacheFile(url), out.buf); fs.writeFileSync(cacheFile(url) + ".type", out.type); } catch {}
+    return out;
+  })().then(o => { BAD.delete(url); return o; }, e => { imgCache.delete(url); if ([403, 404, 410].includes(e.status)) BAD.add(url); throw e; });
   imgCache.set(url, p);
   return p;
+}
+// background link check: only definite "gone" answers mark a link bad; rate limits and timeouts stay unknown
+async function checkMedia() {
+  const urls = [...new Set(BANK.flatMap(b => b.items.flatMap(mediaOf)))].filter(u => !fs.existsSync(cacheFile(u)));
+  let i = 0, dead = 0;
+  const worker = async () => {
+    for (let u; (u = urls[i++]);) {
+      try {
+        const r = await fetch(u, { headers: { Range: "bytes=0-0", "User-Agent": "KvaliTriviaGame/1.0 (https://github.com/kvali)" }, signal: AbortSignal.timeout(10000) });
+        if ([403, 404, 410].includes(r.status)) { BAD.add(u); dead++; }
+      } catch {}
+      await new Promise(r => setTimeout(r, 200));
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  // video clips are big and Wikimedia throttles bursts (429), so fetch them one by one into the disk cache before they are needed
+  for (const u of urls.filter(isVideo)) for (let t = 0; t < 3 && !fs.existsSync(cacheFile(u)); t++) { try { await loadImg(u); } catch { await new Promise(r => setTimeout(r, 15000)); } await new Promise(r => setTimeout(r, 2500)); }
+  console.log(`  მედიის შემოწმება: ${urls.length} ბმული, გატეხილი: ${dead}`);
+  if (dead && !S.r) { S.rnd = null; syncRandom(); broadcast(); }   // re-draw the random pack without dead items when no question is live
 }
 
 function pub() {
   const x = q();
   const clues = S.r && x ? x.k.slice(0, S.k).map(([ic, t], i) => [clueUrl(ic, i), t]) : [];
   return {
-    r: S.r, open: S.open, left: timeLeft(), paused: !!S.paused, total: clueMs(), accepting: !!canAnswer(), cat: S.r && x ? x.c : "",
+    r: S.r, over: !!S.over, open: S.open, left: timeLeft(), paused: !!S.paused, total: clueMs(), auto: { on: S.auto.on, phase: S.auto.phase, need: AUTO_PLAYERS, have: online().size, n: S.auto.n + 1, of: AUTO_QUESTIONS, at: S.auto.at }, accepting: !!canAnswer(), cat: S.r && x ? x.c : "",
     clues, img: S.r && x && (S.k || S.reveal) ? proxyUrl(x.img) : "",
     reveal: S.reveal && x ? { a: x.a, w: x.w } : null, board: board(), port: PORT, ips: ips().map(i => i.ip),
   };
@@ -97,7 +144,7 @@ function hostView() {
   } : null;
   return {
     ...pub(), set: S.set, qi: S.qi, k: S.k, used: S.used, current,
-    sets: BANK.map(b => ({ id: b.id, name: b.name, items: b.items.map(i => (i.from ? i.a + " · " + i.from : i.a) + (i.img ? " 📷" : "")) })),
+    sets: BANK.map(b => ({ id: b.id, name: b.name, items: b.items.map(i => (i.from ? i.a + " · " + i.from : i.a) + (i.img ? " 📷" : "") + (broken(i) ? " ⚠️" : "")) })),
     ips: ips(),
     rows: Object.entries(S.teams).sort((a, b) => a[1].at - b[1].at).map(([id, t]) => ({
       id, name: t.name, total: pts(id), ans: t.ans[S.r] || null, given: S.given[S.r + "|" + id] ?? null,
@@ -111,6 +158,8 @@ function teamView(id) {
 
 // ---------- live updates (server-sent events) ----------
 const clients = new Set();
+// a team counts as present while its phone/browser keeps the live connection open
+const online = () => new Set([...clients].filter(c => c.kind === "team" && c.id).map(c => c.id));
 function push(c) { c.res.write("data: " + JSON.stringify(c.kind === "host" ? hostView() : c.kind === "team" ? teamView(c.id) : pub()) + "\n\n"); }
 function broadcast() { save(); for (const c of clients) push(c); }
 setInterval(() => { for (const c of clients) c.res.write(": ping\n\n"); }, 20000);
@@ -139,7 +188,7 @@ function file(res, name) {
 const HOST = {
   show({ set, qi }) {
     const b = BANK.find(x => x.id === set); if (!b || !b.items[qi]) return "კითხვა ვერ მოიძებნა";
-    Object.assign(S, { r: S.r + 1, set, qi: +qi, k: 0, open: true, reveal: false, until: 0, paused: 0 });
+    Object.assign(S, { r: S.r + 1, set, qi: +qi, k: 0, open: true, reveal: false, over: false, until: 0, paused: 0 });
     for (const k of [set + ":" + qi, set === "random" && S.rnd[qi]]) if (k && !S.used.includes(k)) S.used.push(k);
     const it = b.items[qi];
     if (isRemote(it.img)) loadImg(it.img).catch(() => {});
@@ -157,7 +206,9 @@ const HOST = {
     const last = a[a.length - 1]; last.verdict = !!ok;
     S.given[S.r + "|" + id] = ok ? (a.length === 1 ? Math.max(0, 5 - last.clue) : SECOND_CHANCE) : 0;
   },
-  shuffle() { Object.assign(S, { r: S.r + 1, set: null, qi: null, k: 0, open: false, reveal: false, until: 0, paused: 0 }); clearTimeout(tickT); S.rnd = null; syncRandom(); },
+  shuffle() { Object.assign(S, { r: S.r + 1, set: null, qi: null, k: 0, open: false, reveal: false, over: false, until: 0, paused: 0 }); clearTimeout(tickT); S.rnd = null; syncRandom(); },
+  finish() { if (!S.r) return "თამაში ჯერ არ დაწყებულა"; Object.assign(S, { over: true, open: false, reveal: false, until: 0, paused: 0 }); clearTimeout(tickT); },
+  auto({ on }) { S.auto.on = !!on; if (!on) Object.assign(S.auto, { phase: "lobby", at: 0, n: 0 }); },
   open({ open }) { S.open = !!open; },
   reveal() { if (!q()) return "კითხვა არ არის"; S.reveal = true; S.open = false; S.until = 0; S.paused = 0; clearTimeout(tickT); },
   score({ id, pts }) {
@@ -167,7 +218,7 @@ const HOST = {
     const a = S.teams[id].ans[S.r]; if (a) a[a.length - 1].verdict = v > 0; // the team sees right/wrong
   },
   remove({ id }) { delete S.teams[id]; for (const k of Object.keys(S.given)) if (k.endsWith("|" + id)) delete S.given[k]; },
-  reset({ teams }) { const keep = teams ? {} : S.teams; S = { ...fresh(), teams: keep }; syncRandom(); },
+  reset({ teams }) { const keep = teams ? {} : S.teams; S = { ...fresh(), auto: { ...fresh().auto, on: S.auto.on }, teams: keep }; syncRandom(); },
 };
 function setName(id, name) {
   name = String(name || "").replace(/\s+/g, " ").trim();
@@ -216,13 +267,15 @@ const server = http.createServer(async (req, res) => {
           return res.end(buf);
         } catch { return send(res, 502, {}); }
       }
+      if (p === "/healthz") return send(res, 200, { ok: true });
       if (p === "/events") {
         const kind = u.searchParams.get("as");
         let c = { res, kind: "pub" };
         if (kind === "host") { if (!isHost(req)) return send(res, 403, {}); c.kind = "host"; }
         if (kind === "team") { const t = teamByToken(u.searchParams.get("token")); c = { res, kind: "team", id: t ? t[0] : null }; }
         res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" });
-        clients.add(c); push(c); req.on("close", () => clients.delete(c)); return;
+        const mark = () => { if (c.id && S.teams[c.id]) S.teams[c.id].seen = Date.now(); };
+        mark(); clients.add(c); if (c.kind === "team") broadcast(); else push(c); req.on("close", () => { clients.delete(c); mark(); if (c.kind === "team") broadcast(); }); return;
       }
       return file(res, p.slice(1));
     }
@@ -245,8 +298,9 @@ const server = http.createServer(async (req, res) => {
         const a = t[1].ans[S.r] || [];
         const second = a.length === 1 && a[0].verdict === false;
         if (a.length && !second) return send(res, 409, { error: a.length === 2 || a[0].verdict ? "ამ კითხვაზე ცდები ამოიწურა" : "პასუხი უკვე გაგზავნილია, დაელოდე წამყვანს" });
-        a.push({ text, clue: S.k, at: Date.now(), verdict: null, match: (q().al || []).some(x => norm(text).includes(norm(x))) });
+        a.push({ text, clue: S.k, at: Date.now(), verdict: null, match: isMatch(text, q().al || [], rivalsOf(q())) });
         t[1].ans[S.r] = a;
+        if (S.auto.on && S.auto.phase === "q") HOST.verdict({ id: t[0], ok: a[a.length - 1].match });   // no host in auto mode: grade at once
         broadcast(); return send(res, 200, { ok: true });
       }
       const m = p.match(/^\/api\/host\/(\w+)$/);
@@ -263,6 +317,21 @@ const server = http.createServer(async (req, res) => {
 
 if (!fs.existsSync(path.join(PUB, "index.html"))) console.warn("\n  გვერდები აწყობილი არ არის. გაუშვი: npm install && npm run build\n");
 armTimer();
+
+// ---------- auto mode: 5 teams join -> countdown -> AUTO_QUESTIONS questions -> board -> back to the lobby ----------
+function autoShow() { S.auto.phase = "q"; HOST.show({ set: "random", qi: S.auto.n }); HOST.clue(); }
+function autoTick() {
+  const A = S.auto, now = Date.now(), here = online(), teams = here.size;
+  if (!A.on) return;
+  const go = (phase, ms = 0) => { A.phase = phase; A.at = ms ? now + ms : 0; broadcast(); };
+  if (A.phase === "lobby") for (const [id, tm] of Object.entries(S.teams)) if (!here.has(id) && now - (tm.seen || tm.at) > 600000) delete S.teams[id];   // forget teams gone for 10+ min
+  if (A.phase === "lobby" && teams >= AUTO_PLAYERS) go("starting", AUTO_START_MS);
+  else if (A.phase === "starting") { if (teams < AUTO_PLAYERS) go("lobby"); else if (now >= A.at) { A.n = 0; HOST.shuffle(); autoShow(); broadcast(); } }
+  else if (A.phase === "q") { const x = q(); if (x && S.k >= x.k.length && !S.paused && now >= S.until + 300) { HOST.reveal(); go("rev", AUTO_REVEAL_MS); } }
+  else if (A.phase === "rev" && now >= A.at) { if (++A.n < AUTO_QUESTIONS) { autoShow(); broadcast(); } else { HOST.shuffle(); go("done", AUTO_DONE_MS); } }
+  else if (A.phase === "done" && now >= A.at) { for (const id of Object.keys(S.teams)) if (!here.has(id)) delete S.teams[id]; S.given = {}; for (const t of Object.values(S.teams)) t.ans = {}; go("lobby"); }
+}
+setInterval(autoTick, 1000);
 function start() {
   server.once("error", e => { if (e.code === "EADDRINUSE" && !process.env.PORT && PORT < 3010) { PORT++; start(); } else { console.error(e.code === "EADDRINUSE" ? "  პორტი " + PORT + " დაკავებულია — ალბათ კვალი უკვე ჩართულია." : e.message); process.exit(1); } });
   server.listen(PORT, "0.0.0.0", () => {
@@ -272,6 +341,7 @@ function start() {
     console.log("  დიდი ეკრანი:        http://localhost:" + PORT + "/screen");
     console.log("  მოთამაშეები:        http://" + ip + ":" + PORT + "   (ან დაასკანერონ QR)\n");
     console.log("  გასათიშად დააჭირე Ctrl+C\n");
+    if (!process.env.NO_CHECK) checkMedia().catch(() => {});
     if (!process.env.NO_OPEN && !HOST_KEY) {
       const url = "http://localhost:" + PORT + "/host";
       exec(process.platform === "win32" ? `start "" "${url}"` : process.platform === "darwin" ? `open "${url}"` : `xdg-open "${url}"`);

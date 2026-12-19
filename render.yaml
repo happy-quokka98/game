@@ -3,6 +3,7 @@ services:
   - type: web
     name: kvali
     runtime: node
+    healthCheckPath: /healthz   # ping this URL from outside (e.g. UptimeRobot) every 5 min to keep the free plan awake
     plan: free
     buildCommand: npm ci && npm run build
     startCommand: node server.js

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Board, Brand, Clues, ConnBar, Photo, Reveal, Timer, post, useLive } from "./common.jsx";
+import { Board, Brand, Clues, Final, FsButton, SndButton, useCues, useFullscreen, autoText, qLabel, ConnBar, Photo, Reveal, Timer, post, useLive } from "./common.jsx";
 import "./play.css";
 
 let saved = null;
@@ -8,8 +8,9 @@ try { saved = localStorage.getItem("kvali-token"); } catch {}
 export default function Play() {
   const [token, setToken] = useState(saved);
   const [d, down] = useLive("/events?as=team&token=" + encodeURIComponent(token || ""));
+  const fs = useFullscreen();
   useEffect(() => { document.title = "კვალი — მოთამაშე"; }, []);
-  return <div className="p-play"><div className="wrap">{d?.me ? <Game d={d} token={token} /> : <Join token={token} onJoin={setToken} />}</div><ConnBar down={down} /></div>;
+  return <div className="p-play"><div className="wrap">{d?.me ? <Game d={d} token={token} /> : <Join token={token} onJoin={setToken} />}</div><FsButton fs={fs} /><SndButton /><ConnBar down={down} /></div>;
 }
 
 function Join({ token, onJoin }) {
@@ -50,7 +51,8 @@ function status(d, a, last, second, on) {
 
 function Game({ d, token }) {
   const [guess, setGuess] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
-  const on = d.r > 0;
+  useCues(d);
+  const on = d.r > 0, wide = matchMedia("(min-width:900px)").matches;
   // a = this team's attempts on the current question: [first, second?], verdict null = host still checking
   const a = d.me.ans || [], last = a[a.length - 1];
   const second = a.length === 1 && last.verdict === false;
@@ -74,19 +76,22 @@ function Game({ d, token }) {
         <div className="score"><span>{d.me.pts}</span><small>ქულა</small></div>
       </div>
 
-      {on ? (
+      <div className="gcols"><div className="gmain">
+      {d.over ? <Final board={d.board} meId={d.me.id} /> : on ? (
         <div style={{ display: "grid", gap: 12 }}>
-          <div className="qhead"><span className="serif">კითხვა {d.r}</span><span className="chip">{d.cat}</span></div>
+          <div className="qhead"><span className="serif">{qLabel(d)}</span><span className="chip">{d.cat}</span></div>
           <Timer left={d.clues.length && !d.reveal ? d.left : null} total={d.total} paused={d.paused} stamp={d}><span className="mute">მოსაფიქრებელი დრო</span></Timer>
           <Photo img={d.img} k={d.clues.length} reveal={d.reveal} />
               <Clues r={d.r} clues={d.clues} />
           <Reveal reveal={d.reveal} />
         </div>
       ) : (
-        <div className="panel idle"><div className="serif">ველოდებით წამყვანს</div><div className="mute">კითხვა მალე გამოჩნდება ამ ეკრანზე.</div></div>
+        <div className="panel idle"><div className="serif">ველოდებით წამყვანს</div><div className="mute">{autoText(d) || "კითხვა მალე გამოჩნდება ამ ეკრანზე."}</div></div>
       )}
 
-      <div id="ansbox">
+      </div>
+      <div className="gside">
+      {(msg || canAns || err) && <div id="ansbox">
         {msg && <div className={"status " + cls} aria-live="polite">{msg}</div>}
         {canAns && (
           <form id="ans" onSubmit={submit}>
@@ -95,9 +100,10 @@ function Game({ d, token }) {
           </form>
         )}
         <div className="err" aria-live="polite">{err}</div>
-      </div>
+      </div>}
 
-      <details className="panel"><summary>ცხრილი</summary><Board board={d.board} meId={d.me.id} /></details>
+      <details className="panel" open={wide}><summary>ცხრილი</summary><Board board={d.board} meId={d.me.id} /></details>
+      </div></div>
     </section>
   );
 }
