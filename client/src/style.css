@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Noto+Serif+Georgian:wght@500;800&family=Noto+Sans+Georgian:wght@400;600&display=swap");
 :root{color-scheme:dark;--bg:#4a1520;--bg2:#2c0c14;--card:#f4e7c9;--cink:#2b1a12;--cmute:#7a4a32;--ink:#fbefe0;--mute:#dcbdb4;--acc:#22c3b0;--gold:#e9b44c;--bad:#ff8a7a;--line:rgba(255,255,255,.12)}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%;background:var(--bg2)}
@@ -59,4 +58,3 @@ select.field option{color:#000;background:#fff}
 .final li.top{font-weight:700;background:rgba(233,180,76,.16)}.final li.me{outline:2px solid var(--acc)}
 .final .m{width:2em;text-align:center}.final .n{flex:1}.final .p{font-variant-numeric:tabular-nums}
 .final.big{max-width:900px;margin:30px auto}.final.big .ttl{font-size:56px}.final.big li{font-size:28px;padding:14px 20px}.final.big li.top{font-size:36px}
-.vid{width:100%;max-height:46vh;border-radius:12px;background:#000;display:block}

@@ -1,38 +1,39 @@
 // კვალი — ისტორიული დეტექტივი. Node.js-ის ჩაშენებული მოდულებით, დამატებითი პაკეტების გარეშე.
-const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
+const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto"), zlib = require("zlib");
 const { exec } = require("child_process");
 
 const ROOT = __dirname, PUB = path.join(ROOT, "dist"), DATA = process.env.DATA_FILE || path.join(ROOT, "data.json"), CACHE = process.env.CACHE_DIR || path.join(ROOT, "cache");   // DATA_FILE: point at a mounted disk to survive restarts
 const { isMatch } = require("./match.js");
-const BANK = JSON.parse(fs.readFileSync(path.join(ROOT, "questions.json"), "utf8")).sets;
+const BANK_JSON = fs.readFileSync(path.join(ROOT, "questions.json"), "utf8"), BANK = JSON.parse(BANK_JSON).sets;
+const BANK_ID = require("crypto").createHash("sha1").update(BANK_JSON).digest("hex").slice(0, 12);
 let PORT = +process.env.PORT || 3000;
 const CLUE_TIME = (+process.env.CLUE_SEC || 30) * 1000;   // მოსაფიქრებელი დრო თითო მინიშნებაზე (წამი)
 const RANDOM_TIMES = [30, 30, 30, 30];   // რენდომ კრებულის დრო მინიშნებაზე (წამი)
-const RANDOM_MIX = { easy: 9, medium: 8, hard: 3 };   // რენდომში მხოლოდ ეს კრებულები; hard ყოველთვის ბოლოშია
+const RANDOM_MIX = { easy: 10, medium: 5, science: 2, georgia: 2, painting: 3, tech: 5, hard: 3 };   // რენდომის შემადგენლობა; კითხვები ამ თანმიმდევრობით გამოდის, hard ბოლოს
 const AUTO_PLAYERS = 5, AUTO_QUESTIONS = 10, AUTO_CLUE = 30;   // ავტომატური რეჟიმი: მოთამაშეები, კითხვები, წამი მინიშნებაზე
 const AUTO_START_MS = 10000, AUTO_REVEAL_MS = 10000, AUTO_DONE_MS = 60000;
 const SECOND_CHANCE = 0.5;     // ქულა მეორე ცდით სწორ პასუხზე
 const HOST_KEY = process.env.HOST_KEY || "";   // ონლაინ: წამყვანის პაროლი, /host?key=... ერთხელ შეყვანისთვის
 
 // ---------- state ----------
-const fresh = () => ({ gid: crypto.randomBytes(4).toString("hex"), r: 0, set: null, qi: null, k: 0, open: false, reveal: false, over: false, until: 0, paused: 0, used: [], rnd: null, auto: { on: process.env.AUTO === "1", phase: "lobby", at: 0, n: 0 }, teams: {}, given: {} });
+const fresh = () => ({ bank: BANK_ID, gid: crypto.randomBytes(4).toString("hex"), r: 0, set: null, qi: null, k: 0, open: false, reveal: false, over: false, until: 0, paused: 0, used: [], rnd: null, auto: { on: process.env.AUTO === "1", phase: "lobby", at: 0, n: 0 }, teams: {}, given: {} });
 let S = fresh();
-try { S = { ...fresh(), ...JSON.parse(fs.readFileSync(DATA, "utf8")) }; } catch {}
+try { S = { ...fresh(), bank: null, ...JSON.parse(fs.readFileSync(DATA, "utf8")) }; } catch {}
 // media whose link is dead (404/410/403 or a failed load) is kept out of the random pack and flagged for the host
 const BAD = new Set();
 const isRemote = u => /^https?:\/\//i.test(u);
 const mediaOf = it => [it.img, ...it.k.map(k => k[0])].filter(x => x && isRemote(x));
 const broken = it => mediaOf(it).some(u => BAD.has(u));
 const keyOf = a => String(a || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-// random pack: easy+medium shuffled together, the hard questions last (RANDOM_MIX), never repeating asked ones
+// random pack: RANDOM_MIX groups in that order, random questions inside each, never repeating asked ones
 const shuf = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function drawRandom() {
   const keys = [], taken = new Set();   // taken: every alias of questions already chosen or asked, so "წმინდა ნინო" never comes twice
   const itemOf = k => { const [id, i] = k.split(":"); return (BANK.find(x => x.id === id) || { items: [] }).items[+i]; };
   const names = it => [it.a, ...(it.al || [])].map(keyOf).filter(x => x.length >= 4);
   for (const k of S.used) { const it = k.startsWith("random:") ? null : itemOf(k); if (it) names(it).forEach(n => taken.add(n)); }
-  for (const b of BANK) {
-    const n = RANDOM_MIX[b.id]; if (!n) continue;
+  for (const [id, n] of Object.entries(RANDOM_MIX)) {
+    const b = BANK.find(x => x.id === id); if (!b) continue;
     const all = b.items.map((_, i) => b.id + ":" + i).filter(k => !broken(itemOf(k)));
     const fresh = all.filter(k => !S.used.includes(k));
     const clean = shuf([...fresh]).filter(k => !names(itemOf(k)).some(x => taken.has(x)));
@@ -42,8 +43,7 @@ function drawRandom() {
     got.forEach(k => names(itemOf(k)).forEach(x => taken.add(x)));
     keys.push(...got);
   }
-  const hard = k => k.startsWith("hard:");
-  S.rnd = [...shuf(keys.filter(k => !hard(k))), ...keys.filter(hard)];
+  S.rnd = keys;
 }
 function syncRandom() {
   if (!S.rnd) drawRandom();
@@ -51,6 +51,8 @@ function syncRandom() {
   const at = BANK.findIndex(b => b.id === "random"), pack = { id: "random", name: "🎲 რენდომ", t: RANDOM_TIMES, items };
   if (at < 0) BANK.unshift(pack); else BANK[at] = pack;
 }
+// saved question numbers point into the old questions.json once it changes: forget them
+if (S.bank !== BANK_ID) Object.assign(S, { bank: BANK_ID, rnd: null, used: [], set: null, qi: null });
 S.auto.on = process.env.AUTO === "1";   // auto mode is opt-in; a host runs the game by default
 let saveT;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(DATA, JSON.stringify(S), () => {}), 200); };
@@ -79,18 +81,20 @@ const pts = id => Object.entries(S.given).reduce((s, [k, v]) => s + (k.endsWith(
 const board = () => Object.entries(S.teams).map(([id, t]) => ({ id, name: t.name, pts: pts(id), answered: !!t.ans[S.r] }))
   .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name));
 
+let ipList = [], ipAt = 0;   // asking the OS is slow (Windows) and every live update needs it: reread every 10 s
 function ips() {
+  if (Date.now() - ipAt < 10000) return ipList;
   const out = [];
   for (const [name, list] of Object.entries(os.networkInterfaces()))
     for (const a of list || []) if (a.family === "IPv4" && !a.internal) out.push({ name, ip: a.address });
   const rank = ip => ip.startsWith("192.168.") ? 0 : ip.startsWith("10.") ? 1 : ip.startsWith("172.") ? 2 : 3;
-  return out.sort((a, b) => rank(a.ip) - rank(b.ip) || /virtual|vethernet|wsl|vmware|vbox/i.test(a.name) - /virtual|vethernet|wsl|vmware|vbox/i.test(b.name));
+  ipAt = Date.now();
+  return ipList = out.sort((a, b) => rank(a.ip) - rank(b.ip) || /virtual|vethernet|wsl|vmware|vbox/i.test(a.name) - /virtual|vethernet|wsl|vmware|vbox/i.test(b.name));
 }
 
 const proxyUrl = (u, extra = "") => !u ? "" : isRemote(u) ? `/api/img?v=${S.gid}&r=${S.r}${extra}` : u;
 const isAudio = u => /\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(u);
-const isVideo = u => /\.(webm|ogv|mp4)(\?|$)/i.test(u);
-const clueUrl = (ic, i, extra = "") => isRemote(ic) ? proxyUrl(ic, extra + "&c=" + i + (isAudio(ic) ? "&a=1" : isVideo(ic) ? "&v=1" : "")) : ic;
+const clueUrl = (ic, i, extra = "") => isRemote(ic) ? proxyUrl(ic, extra + "&c=" + i + (isAudio(ic) ? "&a=1" : "")) : ic;
 const imgCache = new Map();
 const cacheFile = url => path.join(CACHE, crypto.createHash("sha1").update(url).digest("hex"));
 function loadImg(url) {
@@ -121,8 +125,6 @@ async function checkMedia() {
     }
   };
   await Promise.all([worker(), worker(), worker()]);
-  // video clips are big and Wikimedia throttles bursts (429), so fetch them one by one into the disk cache before they are needed
-  for (const u of urls.filter(isVideo)) for (let t = 0; t < 3 && !fs.existsSync(cacheFile(u)); t++) { try { await loadImg(u); } catch { await new Promise(r => setTimeout(r, 15000)); } await new Promise(r => setTimeout(r, 2500)); }
   console.log(`  მედიის შემოწმება: ${urls.length} ბმული, გატეხილი: ${dead}`);
   if (dead && !S.r) { S.rnd = null; syncRandom(); broadcast(); }   // re-draw the random pack without dead items when no question is live
 }
@@ -148,7 +150,7 @@ function hostView() {
     sets: BANK.map(b => ({ id: b.id, name: b.name, items: b.items.map(i => (i.from ? i.a + " · " + i.from : i.a) + (i.img ? " 📷" : "") + (broken(i) ? " ⚠️" : "")) })),
     ips: ips(),
     rows: Object.entries(S.teams).sort((a, b) => a[1].at - b[1].at).map(([id, t]) => ({
-      id, name: t.name, out: !!S.r && t.out === S.r, total: pts(id), ans: t.ans[S.r] || null, given: S.given[S.r + "|" + id] ?? null,
+      id, name: t.name, out: !!S.r && t.out === S.r, total: pts(id), right: Object.entries(S.given).filter(([k, v]) => v > 0 && k.endsWith("|" + id)).length, ans: t.ans[S.r] || null, given: S.given[S.r + "|" + id] ?? null,
     })),
   };
 }
@@ -179,10 +181,17 @@ function body(req) {
   return new Promise(ok => { let d = ""; req.on("data", c => { d += c; if (d.length > 1e4) req.destroy(); }); req.on("end", () => { try { ok(JSON.parse(d || "{}")); } catch { ok({}); } }); });
 }
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon" };
+const zipped = new Map();   // compressed once, then reused
 function file(res, name) {
   const p = path.join(PUB, name);
   if (!p.startsWith(PUB)) return send(res, 404, {});
-  fs.readFile(p, (e, d) => { if (e) return send(res, 404, { error: "not found" }); res.writeHead(200, { "Content-Type": TYPES[path.extname(p)] || "application/octet-stream", "Cache-Control": name.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache" }); res.end(d); });
+  fs.readFile(p, (e, d) => { if (e) return send(res, 404, { error: "not found" }); const h = { "Content-Type": TYPES[path.extname(p)] || "application/octet-stream", "Cache-Control": name.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache" };
+    if (/\.(js|css|html|svg)$/.test(p) && /\bgzip\b/.test(res.req.headers["accept-encoding"] || "")) {
+      const tag = p;
+      if (!zipped.has(tag) || !name.startsWith("assets/")) zipped.set(tag, zlib.gzipSync(d));
+      d = zipped.get(tag); h["Content-Encoding"] = "gzip";
+    }
+    res.writeHead(200, h); res.end(d); });
 }
 
 // ---------- host actions (only from this computer) ----------
@@ -218,6 +227,7 @@ const HOST = {
     S.given[S.r + "|" + id] = v;
     const a = S.teams[id].ans[S.r]; if (a) a[a.length - 1].verdict = v > 0; // the team sees right/wrong
   },
+  allow({ id }) { if (!S.teams[id]) return "გუნდი ვერ მოიძებნა"; delete S.teams[id].out; },   // host forgives, e.g. a phone call
   remove({ id }) { delete S.teams[id]; for (const k of Object.keys(S.given)) if (k.endsWith("|" + id)) delete S.given[k]; },
   reset({ teams }) { const keep = teams ? {} : S.teams; for (const t of Object.values(keep)) { t.ans = {}; delete t.out; }   // round numbers start over
     S = { ...fresh(), auto: { ...fresh().auto, on: S.auto.on }, teams: keep }; syncRandom(); },
@@ -235,7 +245,7 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x"), p = u.pathname;
   try {
     if (req.method === "GET") {
-      if (p === "/" || p === "/play" || p === "/screen") return file(res, "index.html");
+      if (p === "/" || p === "/play" || p === "/screen" || p === "/view") return file(res, "index.html");
       if (p === "/host") {
         const raw = u.searchParams.get("key");
         // a pasted base64 key (Render's generated HOST_KEY) arrives with its "+" turned into spaces
@@ -287,7 +297,9 @@ const server = http.createServer(async (req, res) => {
         const prev = b.token && teamByToken(b.token);
         if (prev) { const r = setName(prev[0], b.name); if (r.error) return send(res, 400, r); broadcast(); return send(res, 200, { id: prev[0], token: b.token }); }
         const id = crypto.randomBytes(5).toString("hex"), token = crypto.randomBytes(16).toString("hex");
-        const r = setName(null, b.name);
+        let name = String(b.name || "").trim();
+        for (let n = 1; !name; n++) if (setName(null, "გუნდი " + n).name) name = "გუნდი " + n;   // no name typed: take the next free one
+        const r = setName(null, name);
         if (r.error) return send(res, 400, r);
         S.teams[id] = { name: r.name, token, at: Date.now(), ans: {} };
         broadcast(); return send(res, 200, { id, token });
@@ -321,7 +333,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     send(res, 404, { error: "not found" });
-  } catch (e) { console.error(e); send(res, 500, { error: "server error" }); }
+  } catch (e) { console.error(e); if (res.headersSent) res.end(); else send(res, 500, { error: "server error" }); }   // a live stream already has headers
 });
 
 if (!fs.existsSync(path.join(PUB, "index.html"))) console.warn("\n  გვერდები აწყობილი არ არის. გაუშვი: npm install && npm run build\n");

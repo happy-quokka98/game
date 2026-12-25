@@ -27,6 +27,18 @@
 .status.sent{background:rgba(255,255,255,.1);border:1px solid var(--line)}
 .status.good{background:rgba(34,195,176,.18);border:1px solid rgba(34,195,176,.5)}
 .status.bad{background:rgba(255,138,122,.14);border:1px solid rgba(255,138,122,.5)}
+/* display-only view: the player layout, sized for a projector */
+&.p-view .wrap{max-width:none;padding:12px 24px 110px;gap:8px}
+&.p-view .body{display:grid;gap:12px;align-items:start}
+&.p-view .photo img{max-height:30vh}
+/* wide screens: photo beside the clues, so the whole question fits without scrolling; the side padding clears the corner buttons */
+@media(min-width:900px){
+&.p-view .wrap{padding:12px 200px 16px}
+&.p-view .body:has(.photo){grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+&.p-view .photo img{max-height:calc(100dvh - 260px)}
+&.p-view .clue{min-height:0;padding:14px}
+&.p-view .clue .t{font-size:clamp(16px,2.6vh,26px)}
+}
 .status.second{background:rgba(233,180,76,.16);border:1px solid rgba(233,180,76,.55)}
 details summary{cursor:pointer;font-weight:600;padding:6px 0}
 /* phones: keep the timer in view while the clue cards scroll, big tap targets */

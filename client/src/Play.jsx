@@ -33,11 +33,10 @@ function Join({ token, onJoin }) {
       <Brand><div><b>კვალი</b><small>ისტორიული დეტექტივი</small></div></Brand>
       <div className="hero">
         <span className="serif">შემოუერთდი თამაშს</span>
-        <span>ჩაწერე გუნდის სახელი. წამყვანი ამ სახელით დაინახავს შენს პასუხებს.</span>
         <span>კითხვის დროს გვერდს ნუ დატოვებ: თუ ფანჯარას დახურავ ან შეცვლი, იმ კითხვაზე პასუხს ვეღარ გაგზავნი.</span>
       </div>
       <form onSubmit={submit}>
-        <input className="field" value={name} onChange={e => setName(e.target.value)} maxLength={24} placeholder="გუნდის სახელი" autoComplete="off" autoCapitalize="words" required />
+        <input className="field" value={name} onChange={e => setName(e.target.value)} maxLength={24} placeholder="გუნდის სახელი (შეიძლება ცარიელი)" autoComplete="off" autoCapitalize="words" enterKeyHint="go" autoFocus />
         <button className="ok">შესვლა</button>
       </form>
       <div className="err" aria-live="polite">{err}</div>
@@ -77,7 +76,7 @@ function Game({ d, token }) {
     return () => document.removeEventListener("visibilitychange", leave);
   }, [live, d.r, token]);
   // the beacon is lost if the phone was offline: send it again once updates come back
-  useEffect(() => { if (!d.r) setGone(0); else if (live && gone === d.r && !d.me.out) post("/api/away", { token, r: gone }); }, [d]);
+  useEffect(() => { if (!d.r || d.me.out) setGone(0); else if (live && gone === d.r && !d.me.out) post("/api/away", { token, r: gone }); }, [d]);
   const out = d.me.out || (on && gone === d.r);
   const canAns = on && d.accepting && !out && (!a.length || second);
   useEffect(() => { if (canAns) setGuess(""); }, [canAns]);
@@ -106,7 +105,7 @@ function Game({ d, token }) {
           <div className="qhead"><span className="serif">{qLabel(d)}</span><span className="chip">{d.cat}</span></div>
           <Timer left={d.clues.length && !d.reveal ? d.left : null} total={d.total} paused={d.paused} stamp={d}><span className="mute">მოსაფიქრებელი დრო</span></Timer>
           <Photo img={d.img} k={d.clues.length} reveal={d.reveal} />
-              <Clues r={d.r} clues={d.clues} />
+              {!d.reveal && <Clues r={d.r} clues={d.clues} />}
           <Reveal reveal={d.reveal} />
         </div>
       ) : (

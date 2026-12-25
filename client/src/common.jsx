@@ -119,15 +119,12 @@ export function Timer({ left, total, paused, stamp, children, style }) {
 }
 
 // a clue's icon slot may hold a picture path or URL instead of an emoji
-export const isVideo = s => /[?&]v=1(&|$)|\.(webm|ogv|mp4)$/i.test(s);
 export const isAudio = s => /[?&]a=1(&|$)|\.(mp3|m4a|aac|ogg|wav)$/i.test(s);
 // previews are 30s long; the game plays only the first 10
 export function Clip({ src, auto }) {
   const stop = e => { if (e.target.currentTime >= 10) { e.target.pause(); e.target.currentTime = 0; } };
   return <audio className="au" controls autoPlay={auto} preload="auto" src={src + "#t=0,10"} onTimeUpdate={stop} />;
 }
-// short silent clip: loops, no sound, starts by itself where the browser allows it
-export const Vid = ({ src, auto }) => <video className="vid" src={src} controls loop muted playsInline autoPlay={auto} preload="auto" />;
 // auto mode status line for the lobby / header (empty when auto mode is off)
 export function autoText(d) {
   const a = d.auto; if (!a || !a.on) return "";
@@ -161,7 +158,7 @@ export function Clues({ r, clues, auto }) {
   return (
     <div className="clues" id="clues">
       {[0, 1, 2, 3].map(i => clues[i]
-        ? <div key={r + "o" + i} className="clue open"><div className="k"><span>მინიშნება {i + 1}</span><span>{4 - i} ქულა</span></div>{isAudio(clues[i][0]) ? <Clip src={clues[i][0]} auto={auto} /> : isVideo(clues[i][0]) ? <Vid src={clues[i][0]} auto /> : isImg(clues[i][0]) ? <img className="ph" src={clues[i][0]} alt="ფოტო მინიშნება" /> : clues[i][0] ? <div className="ic">{clues[i][0]}</div> : null}<div className="t">{clues[i][1]}</div></div>
+        ? <div key={r + "o" + i} className="clue open"><div className="k"><span>მინიშნება {i + 1}</span><span>{4 - i} ქულა</span></div>{isAudio(clues[i][0]) ? <Clip src={clues[i][0]} auto={auto} /> : isImg(clues[i][0]) ? <img className="ph" src={clues[i][0]} alt="ფოტო მინიშნება" /> : clues[i][0] ? <div className="ic">{clues[i][0]}</div> : null}<div className="t">{clues[i][1]}</div></div>
         : <div key={r + "s" + i} className="clue shut"><b>?</b><span>{4 - i} ქულა</span></div>)}
     </div>
   );

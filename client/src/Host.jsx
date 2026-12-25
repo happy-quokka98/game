@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Board, Brand, ConfirmButton, ConnBar, Qr, Timer, Clip, Vid, isAudio, isVideo, isImg, joinUrl, online, post, useLive, useStoredIp } from "./common.jsx";
+import { Brand, ConfirmButton, ConnBar, Qr, Timer, Clip, isAudio, isImg, joinUrl, online, post, useLive, useStoredIp } from "./common.jsx";
 import "./host.css";
 
 const small = { minHeight: 36, padding: "4px 12px" };
@@ -18,7 +18,7 @@ export default function Host() {
         <header>
           <Brand><div><b>კვალი</b><small>წამყვანის პანელი</small></div></Brand>
           <span className="tag">{online ? "დაცულია პაროლით" : "მხოლოდ შენს კომპიუტერზე იხსნება"}</span>
-          <nav><a className="gold" href="/screen" target="_blank" rel="noopener" style={{ borderRadius: 12, padding: "10px 16px", fontWeight: 600, color: "#2b1a12" }}>დიდი ეკრანის გახსნა ↗</a></nav>
+          <nav><a className="gold" href="/screen" target="_blank" rel="noopener" style={{ borderRadius: 12, padding: "10px 16px", fontWeight: 600, color: "#2b1a12" }}>დიდი ეკრანის გახსნა ↗</a><a href="/view" target="_blank" rel="noopener">მხოლოდ კითხვის ეკრანი ↗</a></nav>
         </header>
 
         <main>
@@ -27,9 +27,9 @@ export default function Host() {
             <Answers d={d} act={act} />
           </div>
           <div className="col">
+            <Scores d={d} />
             <JoinQr d={d} />
-            <section className="panel"><h2>ცხრილი</h2><Board board={d.board} showAnswered={d.open} /></section>
-            <section className="panel">
+                        <section className="panel">
               <h2>თამაშის გასუფთავება</h2>
               <div className="row">
                 <ConfirmButton label="ქულების განულება" armed="დარწმუნებული ხარ? კიდევ ერთხელ" onConfirm={() => act("reset", { teams: false })} />
@@ -74,7 +74,7 @@ function Question({ d, act, msg }) {
           <div><div className="meta">კითხვა {d.r} · {c.c}</div><div className="a">{c.a}</div></div>
           <div className="meta">{d.k}/4 მინიშნება<br />{d.open ? "პასუხები ღიაა" : "პასუხები დახურულია"}</div>
           {c.img && <img className="ph" src={c.img} alt="" style={{ gridColumn: "1/-1", maxHeight: 160 }} />}
-          <ol>{c.k.map((k, i) => <li key={i} className={i < d.k ? "on" : ""}><i>{i + 1}</i><span>{isAudio(k[0]) ? <Clip src={k[0]} /> : isVideo(k[0]) ? <Vid src={k[0]} /> : isImg(k[0]) ? <img className="ph" src={k[0]} alt="" /> : k[0]} {k[1]}</span></li>)}</ol>
+          <ol>{c.k.map((k, i) => <li key={i} className={i < d.k ? "on" : ""}><i>{i + 1}</i><span>{isAudio(k[0]) ? <Clip src={k[0]} /> : isImg(k[0]) ? <img className="ph" src={k[0]} alt="" /> : k[0]} {k[1]}</span></li>)}</ol>
         </div>
       ) : <div className="empty">აირჩიე კითხვა და დააჭირე „კითხვის გამოჩენას“. მოთამაშეები ჯერ მხოლოდ კატეგორიას დაინახავენ.</div>}
 
@@ -97,6 +97,30 @@ function Question({ d, act, msg }) {
   );
 }
 
+// live standings: bar against the leader, correct answers, points won on the current question
+function Scores({ d }) {
+  const row = Object.fromEntries(d.rows.map(r => [r.id, r])), top = Math.max(1, ...d.board.map(t => t.pts));
+  return (
+    <section className="panel">
+      <h2>ცხრილი</h2>
+      <ol className="scores">
+        {d.board.length ? d.board.map((t, i) => {
+          const r = row[t.id] || {};
+          return (
+            <li key={t.id} className={i < 3 && t.pts > 0 ? "lead" : ""}>
+              <span className="m">{(t.pts > 0 && ["🥇", "🥈", "🥉"][i]) || i + 1}</span>
+              <span className="n">{t.name}<small>სწორი: {r.right || 0}{d.open && t.answered ? " · უპასუხა" : ""}</small></span>
+              {r.given != null && <span className={"d" + (r.given > 0 ? " up" : "")}>{r.given > 0 ? "+" : ""}{r.given}</span>}
+              <b>{t.pts}</b>
+              <i style={{ width: 100 * Math.max(0, t.pts) / top + "%" }} />
+            </li>
+          );
+        }) : <li className="mute">ჯერ გუნდები არ შემოსულან.</li>}
+      </ol>
+    </section>
+  );
+}
+
 function Answers({ d, act }) {
   const n = d.rows.filter(r => r.ans).length;
   const waiting = d.rows.some(r => r.ans && r.ans[r.ans.length - 1].verdict === null);
@@ -106,23 +130,20 @@ function Answers({ d, act }) {
         <h2 style={{ margin: 0 }}>პასუხები</h2>
         <span className="mute">{d.r ? `უპასუხა ${n} / ${d.rows.length}` + (waiting ? " · ელოდება შეფასებას" : "") : `${d.rows.length} გუნდი`}</span>
       </div>
-      <div className="scroll">
-        <table>
-          <thead><tr><th>გუნდი</th><th>პასუხი</th><th>შეფასება</th><th>ქულა ამ კითხვაზე</th><th>სულ</th><th></th></tr></thead>
-          <tbody>
-            {d.rows.length ? d.rows.map(r => <Row key={r.id} r={r} round={d.r} act={act} />)
-              : <tr><td colSpan={6} className="mute">გუნდები ჯერ არ შემოსულან. აჩვენე QR კოდი მოთამაშეებს.</td></tr>}
-          </tbody>
-        </table>
+      <div className="answers">
+        {d.rows.length ? d.rows.map(r => <Answer key={r.id} r={r} round={d.r} act={act} />)
+          : <div className="mute">გუნდები ჯერ არ შემოსულან. აჩვენე QR კოდი მოთამაშეებს.</div>}
       </div>
     </section>
   );
 }
 
-function Row({ r, round, act }) {
+// one card per team; cards keep their join order, so buttons never move under the host's finger
+function Answer({ r, round, act }) {
   const a = r.ans || [], last = a[a.length - 1];
   const sug = !last ? "" : last.verdict === true ? worth(a) : last.verdict === false ? 0 : last.match ? worth(a) : "";
   const value = r.given ?? sug;
+  const state = !last ? "" : last.verdict === null ? " wait" : last.verdict ? " yes-c" : " no-c";
   // the input is uncontrolled and keyed by the server's value, so live updates don't wipe what the host is typing
   function score(e) {
     e.preventDefault();
@@ -131,37 +152,33 @@ function Row({ r, round, act }) {
     act("score", { id: r.id, pts: +v });
   }
   return (
-    <tr>
-      <td><b>{r.name}</b>{r.out && <div className="mute">🚫 გვერდი დატოვა</div>}</td>
-      <td className="txt">
-        {a.length ? a.map((x, i) => (
-          <div key={i} className={"try" + (x.verdict === false ? " no" : "")}>
-            <span className="x">{x.text}</span>{x.match && <span className="match">ემთხვევა</span>}
-            <small>{i ? "მე-2 ცდა · " : ""}მინიშნება {x.clue}</small>{x.verdict === true ? " ✅" : x.verdict === false ? " ❌" : ""}
-          </div>
-        )) : <span className="mute">—</span>}
-      </td>
-      <td>
-        {last && last.verdict === null ? <>
-          <span className="pend">{a.length === 2 ? "მე-2 ცდა" : "ახალი"}</span>
-          <div className="vd" style={{ marginTop: 6 }}>
-            <button className="yes" title="სწორია" onClick={() => act("verdict", { id: r.id, ok: true })}>✓ სწორია</button>
-            <button className="nope" title="არასწორია" onClick={() => act("verdict", { id: r.id, ok: false })}>✗</button>
-          </div>
-        </> : a.length === 1 && last.verdict === false ? <span className="mute">მეორე შანსი (0.5)</span> : null}
-      </td>
-      <td>
-        {round > 0 && (
-          <form className="pt" onSubmit={score}>
-            <input key={round + "|" + value} name="pts" type="number" inputMode="decimal" step="0.5" min="-10" max="20" defaultValue={value} aria-label="ქულა" />
-            <button className="ok">{r.given != null ? "შეცვლა" : "ჩაწერა"}</button>
-            {r.given != null && <span className="done">✓</span>}
-          </form>
-        )}
-      </td>
-      <td className="tot">{r.total}</td>
-      <td><ConfirmButton className="rm" title="გუნდის წაშლა" label="✕" armed="წავშალო?" onConfirm={() => act("remove", { id: r.id })} /></td>
-    </tr>
+    <article className={"answer" + state}>
+      <header>
+        <b>{r.name}</b>
+        <span className="tot">{r.total} ქულა</span>
+        <ConfirmButton className="rm" title="გუნდის წაშლა" label="✕" armed="წავშალო?" onConfirm={() => act("remove", { id: r.id })} />
+      </header>
+      {a.length ? a.map((x, i) => (
+        <div key={i} className={"try" + (x.verdict === false ? " no" : "")}>
+          <span className="x">{x.text}</span>{x.match && <span className="match">ემთხვევა</span>}
+          <small>{i ? "მე-2 ცდა · " : ""}მინიშნება {x.clue}{x.verdict === true ? " ✅" : x.verdict === false ? " ❌" : ""}</small>
+        </div>
+      )) : <div className="mute">ჯერ არ უპასუხია</div>}
+      {r.out && <div className="mute">🚫 გვერდი დატოვა <button onClick={() => act("allow", { id: r.id })}>ნების დართვა</button></div>}
+      {last && last.verdict === null && <div className="vd">
+        <button className="yes" onClick={() => act("verdict", { id: r.id, ok: true })}>✓ სწორია</button>
+        <button className="nope" onClick={() => act("verdict", { id: r.id, ok: false })}>✗ არა</button>
+      </div>}
+      {a.length === 1 && last.verdict === false && <div className="mute">მეორე შანსი (0.5)</div>}
+      {round > 0 && (
+        <form className="pt" onSubmit={score}>
+          <span className="mute" title="ქულა ამ კითხვაზე">ქულა</span>
+          <input key={round + "|" + value} name="pts" type="number" inputMode="decimal" step="0.5" min="-10" max="20" defaultValue={value} aria-label="ქულა" />
+          <button className="ok">{r.given != null ? "შეცვლა" : "ჩაწერა"}</button>
+          {r.given != null && <span className="done">✓</span>}
+        </form>
+      )}
+    </article>
   );
 }
 
