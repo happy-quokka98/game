@@ -10,6 +10,12 @@ export default function Play() {
   const [d, down] = useLive("/events?as=team&token=" + encodeURIComponent(token || ""));
   const fs = useFullscreen();
   useEffect(() => { document.title = "კვალი — მოთამაშე"; }, []);
+  // keep the phone from auto-locking: a locked screen counts as leaving the page
+  useEffect(() => {
+    const lock = () => { if (document.visibilityState === "visible") navigator.wakeLock?.request("screen").catch(() => {}); };
+    lock(); document.addEventListener("visibilitychange", lock);
+    return () => document.removeEventListener("visibilitychange", lock);
+  }, []);
   return <div className="p-play"><div className="wrap">{d?.me ? <Game d={d} token={token} /> : <Join token={token} onJoin={setToken} />}</div><FsButton fs={fs} /><SndButton /><ConnBar down={down} /></div>;
 }
 
@@ -28,6 +34,7 @@ function Join({ token, onJoin }) {
       <div className="hero">
         <span className="serif">შემოუერთდი თამაშს</span>
         <span>ჩაწერე გუნდის სახელი. წამყვანი ამ სახელით დაინახავს შენს პასუხებს.</span>
+        <span>კითხვის დროს გვერდს ნუ დატოვებ: თუ ფანჯარას დახურავ ან შეცვლი, იმ კითხვაზე პასუხს ვეღარ გაგზავნი.</span>
       </div>
       <form onSubmit={submit}>
         <input className="field" value={name} onChange={e => setName(e.target.value)} maxLength={24} placeholder="გუნდის სახელი" autoComplete="off" autoCapitalize="words" required />
@@ -56,9 +63,26 @@ function Game({ d, token }) {
   // a = this team's attempts on the current question: [first, second?], verdict null = host still checking
   const a = d.me.ans || [], last = a[a.length - 1];
   const second = a.length === 1 && last.verdict === false;
-  const canAns = on && d.accepting && (!a.length || second);
+  // leaving while a clue is on screen forfeits the question
+  const live = on && d.clues.length > 0 && !d.reveal && !d.over;
+  const [gone, setGone] = useState(0);
+  useEffect(() => {
+    if (!live) return;
+    const leave = () => {
+      if (document.visibilityState !== "hidden") return;
+      setGone(d.r);
+      navigator.sendBeacon("/api/away", JSON.stringify({ token, r: d.r }));   // still delivered while the page is closing
+    };
+    leave(); document.addEventListener("visibilitychange", leave);
+    return () => document.removeEventListener("visibilitychange", leave);
+  }, [live, d.r, token]);
+  // the beacon is lost if the phone was offline: send it again once updates come back
+  useEffect(() => { if (!d.r) setGone(0); else if (live && gone === d.r && !d.me.out) post("/api/away", { token, r: gone }); }, [d]);
+  const out = d.me.out || (on && gone === d.r);
+  const canAns = on && d.accepting && !out && (!a.length || second);
   useEffect(() => { if (canAns) setGuess(""); }, [canAns]);
-  const [msg, cls] = status(d, a, last, second, on);
+  let [msg, cls] = status(d, a, last, second, on);
+  if (out && !d.reveal && !d.over && (!a.length || second)) [msg, cls] = ["🚫 გვერდი დატოვე, ამ კითხვაზე პასუხს ვეღარ გაგზავნი.", "bad"];
 
   async function submit(e) {
     e.preventDefault(); setErr("");

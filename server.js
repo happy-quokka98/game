@@ -8,7 +8,7 @@ const BANK = JSON.parse(fs.readFileSync(path.join(ROOT, "questions.json"), "utf8
 let PORT = +process.env.PORT || 3000;
 const CLUE_TIME = (+process.env.CLUE_SEC || 30) * 1000;   // მოსაფიქრებელი დრო თითო მინიშნებაზე (წამი)
 const RANDOM_TIMES = [30, 30, 30, 30];   // რენდომ კრებულის დრო მინიშნებაზე (წამი)
-const RANDOM_MIX = { easy: 8, medium: 8, hard: 8, georgia: 1, science: 1, religion: 1, movies: 1, music: 1, photo: 1 };   // რენდომში მხოლოდ ეს კრებულები და კითხვების რაოდენობა
+const RANDOM_MIX = { easy: 9, medium: 8, hard: 3 };   // რენდომში მხოლოდ ეს კრებულები; hard ყოველთვის ბოლოშია
 const AUTO_PLAYERS = 5, AUTO_QUESTIONS = 10, AUTO_CLUE = 30;   // ავტომატური რეჟიმი: მოთამაშეები, კითხვები, წამი მინიშნებაზე
 const AUTO_START_MS = 10000, AUTO_REVEAL_MS = 10000, AUTO_DONE_MS = 60000;
 const SECOND_CHANCE = 0.5;     // ქულა მეორე ცდით სწორ პასუხზე
@@ -24,7 +24,7 @@ const isRemote = u => /^https?:\/\//i.test(u);
 const mediaOf = it => [it.img, ...it.k.map(k => k[0])].filter(x => x && isRemote(x));
 const broken = it => mediaOf(it).some(u => BAD.has(u));
 const keyOf = a => String(a || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-// random pack: easy/medium/hard tiers in equal parts + RANDOM_MIX questions per allowed set, never repeating asked ones
+// random pack: easy+medium shuffled together, the hard questions last (RANDOM_MIX), never repeating asked ones
 const shuf = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 function drawRandom() {
   const keys = [], taken = new Set();   // taken: every alias of questions already chosen or asked, so "წმინდა ნინო" never comes twice
@@ -42,7 +42,8 @@ function drawRandom() {
     got.forEach(k => names(itemOf(k)).forEach(x => taken.add(x)));
     keys.push(...got);
   }
-  S.rnd = shuf(keys);
+  const hard = k => k.startsWith("hard:");
+  S.rnd = [...shuf(keys.filter(k => !hard(k))), ...keys.filter(hard)];
 }
 function syncRandom() {
   if (!S.rnd) drawRandom();
@@ -147,13 +148,13 @@ function hostView() {
     sets: BANK.map(b => ({ id: b.id, name: b.name, items: b.items.map(i => (i.from ? i.a + " · " + i.from : i.a) + (i.img ? " 📷" : "") + (broken(i) ? " ⚠️" : "")) })),
     ips: ips(),
     rows: Object.entries(S.teams).sort((a, b) => a[1].at - b[1].at).map(([id, t]) => ({
-      id, name: t.name, total: pts(id), ans: t.ans[S.r] || null, given: S.given[S.r + "|" + id] ?? null,
+      id, name: t.name, out: !!S.r && t.out === S.r, total: pts(id), ans: t.ans[S.r] || null, given: S.given[S.r + "|" + id] ?? null,
     })),
   };
 }
 function teamView(id) {
   const t = S.teams[id];
-  return { ...pub(), me: t ? { id, name: t.name, ans: t.ans[S.r] || null, given: S.given[S.r + "|" + id] ?? null, pts: pts(id) } : null };
+  return { ...pub(), me: t ? { id, name: t.name, out: !!S.r && t.out === S.r, ans: t.ans[S.r] || null, given: S.given[S.r + "|" + id] ?? null, pts: pts(id) } : null };
 }
 
 // ---------- live updates (server-sent events) ----------
@@ -218,7 +219,8 @@ const HOST = {
     const a = S.teams[id].ans[S.r]; if (a) a[a.length - 1].verdict = v > 0; // the team sees right/wrong
   },
   remove({ id }) { delete S.teams[id]; for (const k of Object.keys(S.given)) if (k.endsWith("|" + id)) delete S.given[k]; },
-  reset({ teams }) { const keep = teams ? {} : S.teams; S = { ...fresh(), auto: { ...fresh().auto, on: S.auto.on }, teams: keep }; syncRandom(); },
+  reset({ teams }) { const keep = teams ? {} : S.teams; for (const t of Object.values(keep)) { t.ans = {}; delete t.out; }   // round numbers start over
+    S = { ...fresh(), auto: { ...fresh().auto, on: S.auto.on }, teams: keep }; syncRandom(); },
 };
 function setName(id, name) {
   name = String(name || "").replace(/\s+/g, " ").trim();
@@ -290,11 +292,18 @@ const server = http.createServer(async (req, res) => {
         S.teams[id] = { name: r.name, token, at: Date.now(), ans: {} };
         broadcast(); return send(res, 200, { id, token });
       }
+      // the team hid or closed the page while a clue was on screen: no more answers for this question
+      if (p === "/api/away") {
+        const t = teamByToken(b.token);
+        if (t && b.r === S.r && S.k > 0 && !S.reveal && !S.over && t[1].out !== S.r) { t[1].out = S.r; broadcast(); }
+        return send(res, 200, { ok: true });
+      }
       if (p === "/api/answer") {
         const t = teamByToken(b.token); if (!t) return send(res, 401, { error: "გუნდი ვერ მოიძებნა, შედი თავიდან" });
         const text = String(b.text || "").trim().slice(0, 80);
         if (!text) return send(res, 400, { error: "პასუხი ცარიელია" });
         if (!canAnswer()) return send(res, 409, { error: timeLeft() || !S.k ? "პასუხების მიღება ახლა დახურულია" : "დრო ამოიწურა" });
+        if (t[1].out === S.r) return send(res, 409, { error: "გვერდი დატოვე, ამ კითხვაზე პასუხს ვეღარ გაგზავნი" });
         const a = t[1].ans[S.r] || [];
         const second = a.length === 1 && a[0].verdict === false;
         if (a.length && !second) return send(res, 409, { error: a.length === 2 || a[0].verdict ? "ამ კითხვაზე ცდები ამოიწურა" : "პასუხი უკვე გაგზავნილია, დაელოდე წამყვანს" });
@@ -319,7 +328,7 @@ if (!fs.existsSync(path.join(PUB, "index.html"))) console.warn("\n  გვერ
 armTimer();
 
 // ---------- auto mode: 5 teams join -> countdown -> AUTO_QUESTIONS questions -> board -> back to the lobby ----------
-function autoShow() { S.auto.phase = "q"; HOST.show({ set: "random", qi: S.auto.n }); HOST.clue(); }
+function autoShow() { S.auto.phase = "q"; const n = S.auto.n, fromEnd = AUTO_QUESTIONS - n; HOST.show({ set: "random", qi: fromEnd <= RANDOM_MIX.hard ? S.rnd.length - fromEnd : n }); HOST.clue(); }   // auto plays fewer: its last ones are the hard ones
 function autoTick() {
   const A = S.auto, now = Date.now(), here = online(), teams = here.size;
   if (!A.on) return;

@@ -161,7 +161,7 @@ export function Clues({ r, clues, auto }) {
   return (
     <div className="clues" id="clues">
       {[0, 1, 2, 3].map(i => clues[i]
-        ? <div key={r + "o" + i} className="clue open"><div className="k"><span>მინიშნება {i + 1}</span><span>{4 - i} ქულა</span></div>{isAudio(clues[i][0]) ? <Clip src={clues[i][0]} auto={auto} /> : isVideo(clues[i][0]) ? <Vid src={clues[i][0]} auto /> : isImg(clues[i][0]) ? <img className="ph" src={clues[i][0]} alt="ფოტო მინიშნება" /> : <div className="ic">{clues[i][0]}</div>}<div className="t">{clues[i][1]}</div></div>
+        ? <div key={r + "o" + i} className="clue open"><div className="k"><span>მინიშნება {i + 1}</span><span>{4 - i} ქულა</span></div>{isAudio(clues[i][0]) ? <Clip src={clues[i][0]} auto={auto} /> : isVideo(clues[i][0]) ? <Vid src={clues[i][0]} auto /> : isImg(clues[i][0]) ? <img className="ph" src={clues[i][0]} alt="ფოტო მინიშნება" /> : clues[i][0] ? <div className="ic">{clues[i][0]}</div> : null}<div className="t">{clues[i][1]}</div></div>
         : <div key={r + "s" + i} className="clue shut"><b>?</b><span>{4 - i} ქულა</span></div>)}
     </div>
   );

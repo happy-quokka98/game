@@ -132,7 +132,7 @@ function Row({ r, round, act }) {
   }
   return (
     <tr>
-      <td><b>{r.name}</b></td>
+      <td><b>{r.name}</b>{r.out && <div className="mute">🚫 გვერდი დატოვა</div>}</td>
       <td className="txt">
         {a.length ? a.map((x, i) => (
           <div key={i} className={"try" + (x.verdict === false ? " no" : "")}>

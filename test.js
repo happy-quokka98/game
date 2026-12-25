@@ -19,7 +19,7 @@ test("empty and junk", () => { assert.ok(!isMatch("", al)); assert.ok(!isMatch("
 test("every question is well formed and has a typeable answer", () => {
   for (const s of Q) for (const i of s.items) {
     assert.equal(i.k.length, 4, s.id + ":" + i.a);
-    assert.ok(i.k.every(k => k[0] && k[1]), s.id + ":" + i.a);
+    assert.ok(i.k.every(k => k[1]), s.id + ":" + i.a);
     assert.ok(i.al.length && i.al.every(a => isMatch(a, i.al)), "alias list broken: " + s.id + ":" + i.a);
   }
 });
