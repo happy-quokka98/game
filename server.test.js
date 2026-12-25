@@ -21,7 +21,7 @@ test("20 teams play; a team that left the page cannot answer that question", { t
   const bank = require("./questions.json").sets, ev = (await fetch(url + "/events?as=host", { headers: { Cookie: "hk=k" }, signal: stop.signal })).body.getReader();
   let first = ""; const dec = new TextDecoder(); while (!first.includes("\n\n")) first += dec.decode((await ev.read()).value, { stream: true });
   const groups = JSON.parse(first.slice(6, first.indexOf("\n\n"))).sets.find(x => x.id === "random").items.map(n => n.split(" · ").pop().replace(/ (📷|⚠️)/gu, ""));
-  const mix = { easy: 10, medium: 5, science: 2, georgia: 2, painting: 3, tech: 5, hard: 3 };
+  const mix = { easy: 10, medium: 5, science: 2, georgia: 2, painting: 3, tech: 5 };
   assert.deepEqual(groups, Object.entries(mix).flatMap(([id, n]) => Array(n).fill(bank.find(x => x.id === id).name)), "random pack: groups in order");
   await host("show", { set: "easy", qi: 0 });
   await post("/api/away", { token: teams[1].token, r: 1 });   // before the first clue: not counted

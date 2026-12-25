@@ -9,7 +9,7 @@ const BANK_ID = require("crypto").createHash("sha1").update(BANK_JSON).digest("h
 let PORT = +process.env.PORT || 3000;
 const CLUE_TIME = (+process.env.CLUE_SEC || 30) * 1000;   // მოსაფიქრებელი დრო თითო მინიშნებაზე (წამი)
 const RANDOM_TIMES = [30, 30, 30, 30];   // რენდომ კრებულის დრო მინიშნებაზე (წამი)
-const RANDOM_MIX = { easy: 10, medium: 5, science: 2, georgia: 2, painting: 3, tech: 5, hard: 3 };   // რენდომის შემადგენლობა; კითხვები ამ თანმიმდევრობით გამოდის, hard ბოლოს
+const RANDOM_MIX = { easy: 10, medium: 5, science: 2, georgia: 2, painting: 3, tech: 5 };   // რენდომის შემადგენლობა; კითხვები ამ თანმიმდევრობით გამოდის; რთული (hard) არ ერევა
 const AUTO_PLAYERS = 5, AUTO_QUESTIONS = 10, AUTO_CLUE = 30;   // ავტომატური რეჟიმი: მოთამაშეები, კითხვები, წამი მინიშნებაზე
 const AUTO_START_MS = 10000, AUTO_REVEAL_MS = 10000, AUTO_DONE_MS = 60000;
 const SECOND_CHANCE = 0.5;     // ქულა მეორე ცდით სწორ პასუხზე
@@ -53,6 +53,7 @@ function syncRandom() {
 }
 // saved question numbers point into the old questions.json once it changes: forget them
 if (S.bank !== BANK_ID) Object.assign(S, { bank: BANK_ID, rnd: null, used: [], set: null, qi: null });
+if (S.rnd?.some(k => k.startsWith("hard:"))) Object.assign(S, { rnd: null, set: null, qi: null });   // a pack saved while hard questions were still mixed in
 S.auto.on = process.env.AUTO === "1";   // auto mode is opt-in; a host runs the game by default
 let saveT;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(DATA, JSON.stringify(S), () => {}), 200); };
@@ -340,7 +341,7 @@ if (!fs.existsSync(path.join(PUB, "index.html"))) console.warn("\n  გვერ
 armTimer();
 
 // ---------- auto mode: 5 teams join -> countdown -> AUTO_QUESTIONS questions -> board -> back to the lobby ----------
-function autoShow() { S.auto.phase = "q"; const n = S.auto.n, fromEnd = AUTO_QUESTIONS - n; HOST.show({ set: "random", qi: fromEnd <= RANDOM_MIX.hard ? S.rnd.length - fromEnd : n }); HOST.clue(); }   // auto plays fewer: its last ones are the hard ones
+function autoShow() { S.auto.phase = "q"; HOST.show({ set: "random", qi: S.auto.n }); HOST.clue(); }
 function autoTick() {
   const A = S.auto, now = Date.now(), here = online(), teams = here.size;
   if (!A.on) return;
